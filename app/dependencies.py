@@ -62,3 +62,9 @@ def require_roles(*roles: str):
         return principal
 
     return dependency
+
+
+def require_organization_id(principal: Principal) -> int:
+    if principal.organization_id is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization scope required")
+    return principal.organization_id

@@ -11,12 +11,12 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M2 — Authentication and tenant isolation (M1 and M2 Windows Compose verified)
-- **Current task:** M1/M2 Windows Docker Desktop Compose verification complete; ready to begin M3
+- **Current milestone:** M3 — Warehouses, products and inventory
+- **Current task:** M3 implementation and live PostgreSQL/Compose verification complete; ready to begin M4
 - **Current owner:** Antigravity
 - **Last updated:** 2026-12-05
-- **Last verified commit:** b30472b (M1/M2 Windows Compose verification update follows)
-- **Known blockers:** None for M1/M2. Windows Docker Desktop Compose, migrations, and live PostgreSQL auth/tenant checks passed.
+- **Last verified commit:** 5898823 (M3 implementation commit follows)
+- **Known blockers:** None.
 
 ## 1. Mandatory instructions for every AI agent
 
@@ -114,15 +114,15 @@ Acceptance: login works; role checks work; tenant isolation tests pass.
 M2 implementation status: code, local tests, and Windows Docker Desktop Compose + live PostgreSQL verification complete (`tests/` contains 4 unit/smoke tests; live DB auth and cross-organization denial were verified via HTTP against Compose PostgreSQL).
 
 ### M3 — Warehouses, products and inventory
-Status: NOT STARTED
-Owner: Unassigned
-- [ ] Warehouse CRUD, operational status and delivery regions.
-- [ ] Product and SKU CRUD.
-- [ ] Per-warehouse inventory.
-- [ ] Inventory adjustment endpoint and movement history.
-- [ ] Atomic reservation/release operation.
-- [ ] Constraints preventing negative stock.
-- [ ] Concurrent reservation test.
+Status: DONE
+Owner: Antigravity
+- [x] Warehouse CRUD, operational status and delivery regions.
+- [x] Product and SKU CRUD.
+- [x] Per-warehouse inventory.
+- [x] Inventory adjustment endpoint and movement history.
+- [x] Atomic reservation/release operation.
+- [x] Constraints preventing negative stock.
+- [x] Concurrent reservation test.
 Acceptance: simultaneous requests cannot reserve more than available stock.
 
 ### M4 — Orders and allocation
@@ -197,10 +197,10 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 
 ### Working features
 - FastAPI application starts with `/health` returning `{"status":"ok"}`.
-- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations are wired.
-- M2 models exist for organizations, users, and API clients.
-- User registration, password login, API-client token exchange, JWT verification, role checks, `/auth/me`, and organization-scoped member access are implemented.
-- Organization scope is derived from the authenticated principal; cross-organization member access returns 403 unless the principal is a super admin.
+- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`) are wired.
+- M2 models and endpoints exist for organizations, users, and API clients with JWT verification, role checks, `/auth/me`, and organization-scoped member access.
+- M3 models and endpoints exist for warehouses (`/warehouses`, delivery region management `/warehouses/{id}/regions`, operational status, priority), products/SKUs (`/products`), per-warehouse inventory (`/inventory`), stock adjustment + movement history (`/inventory/adjust`, `/inventory/movements`), and atomic row-locked reservation/release (`/inventory/reserve`, `/inventory/reservations`, `/inventory/reservations/{id}/release`).
+- PostgreSQL `CHECK` constraints enforce `on_hand >= 0`, `reserved >= 0`, `reserved <= on_hand`, and `quantity > 0` on reservations; `SELECT ... FOR UPDATE` and unique constraints prevent overselling and duplicate reservation keys.
 
 ### Installed resources
 - Docker Engine 29.1.3.
@@ -210,36 +210,28 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - User `ubuntu` added to the `docker` group.
 
 ### Files created/changed
-- M2 application, migration, tests, README, and handoff files are committed in the previous checkpoint and this verification update.
+- M3 changes: `app/models.py`, `app/schemas.py`, `app/dependencies.py`, `app/services/__init__.py`, `app/services/inventory.py`, `app/warehouses.py`, `app/products.py`, `app/inventory.py`, `app/main.py`, `alembic/versions/0003_warehouses_inventory.py`, `tests/test_m3_inventory.py`, `HANDOFF.md`.
 
 ### Commands actually run
-- `sudo apt-get install -y docker.io docker-compose postgresql postgresql-client` → completed successfully.
-- `sudo apt-get install -y docker-compose-v2` → completed successfully.
-- `sudo apt-get install -y kmod` → completed successfully.
-- `docker --version` → Docker 29.1.3 (previous sandbox) / Docker 29.7.2 (Windows host).
-- `docker compose version` → Docker Compose 2.40.3 (previous sandbox) / Docker Compose v5.5.1 (Windows host).
-- `psql --version` → PostgreSQL 16.15.
-- `docker compose config` → passed.
-- Compose pulled PostgreSQL, Redis, RabbitMQ and built the API image; containers reached healthy/running state.
-- Windows Docker Desktop verification (`docker compose up --build -d`): `postgres`, `redis`, and `rabbitmq` became healthy; `api` applied `0001_initial` and `0002_auth_tenancy` and started Uvicorn on port 8000.
-- `docker compose run --rm ... api pytest -v` → 4 passed in 2.62s.
-- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0002_auth_tenancy (head)`.
-- Live Windows Compose HTTP checks: `/health`, `/docs`, `/openapi.json`, `/auth/register`, `/auth/login`, `/auth/me`, `/auth/admin-check`, `/auth/organizations/{id}/members` (own org 200, cross-org 403), and `/auth/client-token` invalid credentials (401) all passed.
-- `docker compose down -v` → stopped and removed test containers/volumes cleanly.
+- `docker compose up --build -d` → rebuilt API image and started `postgres`, `redis`, `rabbitmq`, and `api` cleanly.
+- `docker compose logs api` → confirmed migrations `0001_initial`, `0002_auth_tenancy`, and `0003_warehouses_inventory` applied before Uvicorn startup.
+- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0003_warehouses_inventory (head)`.
+- `docker compose run --rm --no-deps -v ...\tests:/app/tests:ro -v ...\pytest.ini:/app/pytest.ini:ro api pytest -v` → 8 passed in 5.68s.
+- Live HTTP M3 smoke check against `http://127.0.0.1:8000` (`/openapi.json`, `/auth/register`, `/warehouses`, `/products`, `/inventory/adjust`, `/inventory/reserve`, `/inventory/reservations/{id}/release`) → passed (`M3_LIVE_SMOKE_PASSED`).
+- `docker compose down -v` → stopped and removed test containers and volumes cleanly.
 
 ### Test results
-- PASS — 4 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16): health, password hash round-trip, JWT tenant claims, and M2 route registration.
+- PASS — 8 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL): 1 health test, 3 M2 auth/security unit tests, and 4 M3 tests covering route registration, schema normalization/validation, warehouse/product/inventory CRUD, tenant isolation, role enforcement, negative-stock DB constraints, movement history, idempotent reservation keys, and 20-way concurrent reservation oversell protection.
 - PASS — Python compilation (`python -m compileall -q app`).
-- PASS — Alembic offline SQL generation and live Windows Compose PostgreSQL migrations (`0001_initial`, `0002_auth_tenancy`).
-- PASS — Windows Docker Desktop Compose full stack startup (`postgres`, `redis`, `rabbitmq`, `api`), `/health`, and Swagger `/docs` + `/openapi.json`.
-- PASS — Live database-backed registration (201, duplicate 409), login (200, invalid 401), `/auth/me` (200, unauthenticated 401), `/auth/admin-check` (200), and cross-organization member denial (own org 200, other org 403).
-- PASS — No M2 secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
+- PASS — Live Windows Compose PostgreSQL migration to `0003_warehouses_inventory (head)`.
+- PASS — Live Compose HTTP M3 smoke test and Swagger `/docs` + `/openapi.json`.
+- PASS — No secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
 
 ### Known bugs/blockers
-- None for M1/M2. Note: committed `tests/` currently holds the 4 unit/smoke tests; live PostgreSQL auth/tenant isolation checks were executed via HTTP against the live Compose stack.
+- None.
 
 ### Next exact action
-1. Begin M3 — Warehouses, products and inventory (warehouse CRUD, delivery regions, product/SKU CRUD, per-warehouse inventory, movement history, atomic reservation/release with non-negative stock constraints, and concurrent reservation test).
+1. Begin M4 — Orders and allocation (order and order-item models, order ingestion with idempotency key + payload hash conflict handling, deterministic warehouse eligibility/priority and split allocation reusing `app/services/inventory.py`, centralized order state machine + status history, and API/allocation tests).
 
 ## 5. Compact agent prompts
 
@@ -328,6 +320,20 @@ Append a new entry below every time a task or milestone changes.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
+### [2026-12-05 22:37 IST] — Antigravity — M3 warehouses, products and inventory
+- Status: DONE
+- Scope: M3 only — warehouse and delivery region CRUD, product/SKU CRUD, per-warehouse inventory, movement history, atomic reserve/release with PostgreSQL non-negative stock constraints, and concurrent reservation test.
+- Files changed: `app/models.py`, `app/schemas.py`, `app/dependencies.py`, `app/services/__init__.py`, `app/services/inventory.py`, `app/warehouses.py`, `app/products.py`, `app/inventory.py`, `app/main.py`, `alembic/versions/0003_warehouses_inventory.py`, `tests/test_m3_inventory.py`, `HANDOFF.md`.
+- Implementation summary: Added SQLAlchemy models and Alembic migration `0003_warehouses_inventory` for `warehouses`, `warehouse_delivery_regions`, `products`, `inventory_items`, `inventory_reservations`, and `inventory_movements`. Added PostgreSQL `CHECK` constraints (`on_hand >= 0`, `reserved >= 0`, `reserved <= on_hand`, `quantity > 0`) and unique constraints. Implemented organization-scoped CRUD routers for `/warehouses` and `/products`, transactional `app/services/inventory.py` using `INSERT ... ON CONFLICT DO NOTHING` + `SELECT ... FOR UPDATE`, and `/inventory` adjustment, movement history, reserve, and release endpoints.
+- Commands run: `docker compose up --build -d`, `docker compose logs api`, `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"`, `docker compose run --rm --no-deps ... api pytest -v`, live HTTP M3 smoke script, `docker compose down -v`.
+- Tests run and actual results: `pytest -v` in API container passed 8/8 in 5.68s (including lifecycle, tenant isolation, role checks, DB `CHECK` constraint violations, and 20-way concurrent reservation oversell test); `compileall -q app` passed; `alembic current` confirmed `0003_warehouses_inventory (head)`; live HTTP smoke checks passed (`M3_LIVE_SMOKE_PASSED`).
+- Acceptance criteria: M3 PASS.
+- Commit: See latest Git commit.
+- Known issues: None.
+- Next exact action: Begin M4 — Orders and allocation.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
 ## 7. Change log
 
 - 2026-12-05 — Initial handoff tracker created. No implementation verified.
@@ -337,6 +343,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — Authorized Docker/Compose/PostgreSQL installation completed; host PostgreSQL live checks pass; Compose networking is limited by the sandbox kernel.
 - 2026-12-05 — Added rule requiring explicit user permission before installing missing system resources.
 - 2026-12-05 — Verified clean Windows Docker Desktop Compose startup, migrations, pytest suite, and live M2 auth/tenant-isolation endpoints; marked M1 DONE and ready for M3.
+- 2026-12-05 — Implemented and verified M3 (warehouses, delivery regions, products/SKUs, per-warehouse inventory, movement history, atomic reserve/release, DB constraints, and concurrent reservation test); ready for M4.
 
 
 ## 8. Compact milestone-specific prompts

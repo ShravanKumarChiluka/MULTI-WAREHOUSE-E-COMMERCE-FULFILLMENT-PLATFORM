@@ -1,4 +1,8 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.models import WarehouseStatus
 
 
 class RegisterRequest(BaseModel):
@@ -37,3 +41,167 @@ class UserSummary(BaseModel):
     id: int
     email: EmailStr
     role: str
+
+
+def _normalize_regions(regions: list[str]) -> list[str]:
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for region in regions:
+        cleaned = region.strip().upper()
+        if not cleaned:
+            raise ValueError("Delivery region codes must not be blank")
+        if len(cleaned) > 64:
+            raise ValueError("Delivery region code exceeds 64 characters")
+        if cleaned not in seen:
+            seen.add(cleaned)
+            normalized.append(cleaned)
+    return normalized
+
+
+class WarehouseCreate(BaseModel):
+    code: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=2, max_length=150)
+    status: WarehouseStatus = WarehouseStatus.ACTIVE
+    priority: int = Field(default=100, ge=0)
+    delivery_regions: list[str] = Field(default_factory=list)
+
+    @field_validator("delivery_regions")
+    @classmethod
+    def validate_regions(cls, value: list[str]) -> list[str]:
+        return _normalize_regions(value)
+
+
+class WarehouseUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    status: WarehouseStatus | None = None
+    priority: int | None = Field(default=None, ge=0)
+    delivery_regions: list[str] | None = None
+
+    @field_validator("delivery_regions")
+    @classmethod
+    def validate_regions(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return _normalize_regions(value)
+
+
+class WarehouseRegionsUpdate(BaseModel):
+    delivery_regions: list[str]
+
+    @field_validator("delivery_regions")
+    @classmethod
+    def validate_regions(cls, value: list[str]) -> list[str]:
+        return _normalize_regions(value)
+
+
+class WarehouseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    code: str
+    name: str
+    status: str
+    priority: int
+    delivery_regions: list[str]
+    created_at: datetime
+
+
+class ProductCreate(BaseModel):
+    sku: str = Field(min_length=2, max_length=100, pattern=r"^[A-Za-z0-9._-]+$")
+    name: str = Field(min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+    is_active: bool = True
+
+
+class ProductUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+    is_active: bool | None = None
+
+
+class ProductResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    sku: str
+    name: str
+    description: str | None
+    is_active: bool
+    created_at: datetime
+
+
+class InventoryAdjustRequest(BaseModel):
+    warehouse_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    quantity_delta: int
+    reason: str | None = Field(default=None, max_length=255)
+    reference_id: str | None = Field(default=None, max_length=128)
+
+    @field_validator("quantity_delta")
+    @classmethod
+    def validate_non_zero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("quantity_delta must be non-zero")
+        return value
+
+
+class InventoryItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    warehouse_id: int
+    product_id: int
+    on_hand: int
+    reserved: int
+    available: int
+    updated_at: datetime
+
+
+class InventoryReserveRequest(BaseModel):
+    warehouse_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0)
+    reservation_key: str | None = Field(default=None, min_length=1, max_length=128)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class InventoryReleaseRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class InventoryReservationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    inventory_item_id: int
+    warehouse_id: int
+    product_id: int
+    reservation_key: str
+    quantity: int
+    status: str
+    created_at: datetime
+    released_at: datetime | None
+
+
+class InventoryMovementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    inventory_item_id: int
+    warehouse_id: int
+    product_id: int
+    movement_type: str
+    on_hand_delta: int
+    reserved_delta: int
+    on_hand_after: int
+    reserved_after: int
+    reason: str | None
+    reference_id: str | None
+    actor_type: str | None
+    actor_id: int | None
+    created_at: datetime
