@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql+asyncpg://fulfillment:fulfillment@postgres:5432/fulfillment"
     alembic_database_url: str | None = None
+    jwt_secret: str = "change-me-in-local-env-only"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

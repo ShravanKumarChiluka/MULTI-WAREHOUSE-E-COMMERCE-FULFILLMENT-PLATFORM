@@ -11,6 +11,8 @@ docker compose up --build
 
 The API is available at `http://localhost:8000`, health is `GET /health`, and Swagger is at `http://localhost:8000/docs`. Compose runs `alembic upgrade head` before starting the API.
 
+M2 adds organization registration, user login, API-client token exchange, and `GET /auth/me`. All authenticated organization scope is derived from the verified JWT subject; it is not accepted from request bodies.
+
 ## Local checks
 
 ```bash
@@ -19,4 +21,4 @@ python -m venv .venv
 .venv/bin/pytest
 ```
 
-M2 and later application features are intentionally not included in this foundation commit.
+M3 and later application features are intentionally not included in the current implementation.
