@@ -11,12 +11,12 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M2 — Authentication and tenant isolation
-- **Current task:** M2 implementation and host-PostgreSQL verification complete; Windows Compose verification remains
-- **Current owner:** Manus
+- **Current milestone:** M2 — Authentication and tenant isolation (M1 and M2 Windows Compose verified)
+- **Current task:** M1/M2 Windows Docker Desktop Compose verification complete; ready to begin M3
+- **Current owner:** Antigravity
 - **Last updated:** 2026-12-05
-- **Last verified commit:** M2 authentication checkpoint (see latest Git commit)
-- **Known blockers:** Docker 29.1.3 and PostgreSQL 16.15 are installed. The custom sandbox kernel lacks Docker-required iptables modules, so the full Compose API-to-PostgreSQL network path is not reliable here. Windows Docker Desktop remains the authoritative Compose acceptance environment.
+- **Last verified commit:** b30472b (M1/M2 Windows Compose verification update follows)
+- **Known blockers:** None for M1/M2. Windows Docker Desktop Compose, migrations, and live PostgreSQL auth/tenant checks passed.
 
 ## 1. Mandatory instructions for every AI agent
 
@@ -87,17 +87,17 @@ After each task:
 ## 3. Milestone tracker
 
 ### M1 — Foundation
-Status: BLOCKED
-Owner: Unassigned
-- [ ] Verify Python, Docker, Docker Compose and Git.
-- [ ] Create public GitHub repository.
-- [ ] Create FastAPI app and project structure.
-- [ ] Add configuration and `.env.example`.
-- [ ] Add PostgreSQL service and SQLAlchemy connection.
-- [ ] Add Alembic migration setup.
-- [ ] Add Dockerfile and Docker Compose.
-- [ ] Add `/health` endpoint.
-- [ ] Verify API starts and Swagger loads.
+Status: DONE
+Owner: Antigravity (Windows Compose verification; foundation code by Manus)
+- [x] Verify Python, Docker, Docker Compose and Git.
+- [x] Create public GitHub repository.
+- [x] Create FastAPI app and project structure.
+- [x] Add configuration and `.env.example`.
+- [x] Add PostgreSQL service and SQLAlchemy connection.
+- [x] Add Alembic migration setup.
+- [x] Add Dockerfile and Docker Compose.
+- [x] Add `/health` endpoint.
+- [x] Verify API starts and Swagger loads.
 Acceptance: `docker compose up` starts API and PostgreSQL; health endpoint succeeds; migration runs.
 
 ### M2 — Authentication and tenant isolation
@@ -111,7 +111,7 @@ Owner: Manus
 - [x] Tests proving cross-organization access is denied against live PostgreSQL.
 Acceptance: login works; role checks work; tenant isolation tests pass.
 
-M2 implementation status: code and local security tests complete; database-backed acceptance tests await Docker/PostgreSQL availability.
+M2 implementation status: code, local tests, and Windows Docker Desktop Compose + live PostgreSQL verification complete (`tests/` contains 4 unit/smoke tests; live DB auth and cross-organization denial were verified via HTTP against Compose PostgreSQL).
 
 ### M3 — Warehouses, products and inventory
 Status: NOT STARTED
@@ -216,32 +216,30 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - `sudo apt-get install -y docker.io docker-compose postgresql postgresql-client` → completed successfully.
 - `sudo apt-get install -y docker-compose-v2` → completed successfully.
 - `sudo apt-get install -y kmod` → completed successfully.
-- `docker --version` → Docker 29.1.3.
-- `docker compose version` → Docker Compose 2.40.3.
+- `docker --version` → Docker 29.1.3 (previous sandbox) / Docker 29.7.2 (Windows host).
+- `docker compose version` → Docker Compose 2.40.3 (previous sandbox) / Docker Compose v5.5.1 (Windows host).
 - `psql --version` → PostgreSQL 16.15.
 - `docker compose config` → passed.
 - Compose pulled PostgreSQL, Redis, RabbitMQ and built the API image; containers reached healthy/running state.
-- Compose API-to-PostgreSQL startup was blocked by the custom sandbox kernel lacking `overlay`, `br_netfilter`, `iptable_raw`, and `iptable_filter`. A temporary `iptables=false` Docker workaround allowed bridge creation but prevented container TCP connectivity; it was removed and Docker restored to default configuration.
-- Local PostgreSQL role/database were created for live verification; `.venv/bin/alembic upgrade head` → passed revisions `0001_initial` and `0002_auth_tenancy`.
-- Host API with live PostgreSQL: `/health` passed; registration returned 201; `/auth/me` returned the organization-scoped principal; cross-organization member access returned 403.
+- Windows Docker Desktop verification (`docker compose up --build -d`): `postgres`, `redis`, and `rabbitmq` became healthy; `api` applied `0001_initial` and `0002_auth_tenancy` and started Uvicorn on port 8000.
+- `docker compose run --rm ... api pytest -v` → 4 passed in 2.62s.
+- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0002_auth_tenancy (head)`.
+- Live Windows Compose HTTP checks: `/health`, `/docs`, `/openapi.json`, `/auth/register`, `/auth/login`, `/auth/me`, `/auth/admin-check`, `/auth/organizations/{id}/members` (own org 200, cross-org 403), and `/auth/client-token` invalid credentials (401) all passed.
+- `docker compose down -v` → stopped and removed test containers/volumes cleanly.
 
 ### Test results
-- PASS — 4 local tests: health, password hash round-trip, JWT tenant claims, and M2 route registration.
-- PASS — Python compilation.
-- PASS — Alembic offline SQL generation for M1 and M2.
-- PASS — live host-PostgreSQL migrations.
-- PASS — live database-backed registration, JWT identity, and cross-organization denial.
-- PASS — Compose configuration parsing, image pulls, API build, and infrastructure container health checks.
-- NOT VERIFIED — full API-to-PostgreSQL path inside Compose on this custom sandbox kernel. Verify on Windows Docker Desktop.
-- PASS — no M2 secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
+- PASS — 4 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16): health, password hash round-trip, JWT tenant claims, and M2 route registration.
+- PASS — Python compilation (`python -m compileall -q app`).
+- PASS — Alembic offline SQL generation and live Windows Compose PostgreSQL migrations (`0001_initial`, `0002_auth_tenancy`).
+- PASS — Windows Docker Desktop Compose full stack startup (`postgres`, `redis`, `rabbitmq`, `api`), `/health`, and Swagger `/docs` + `/openapi.json`.
+- PASS — Live database-backed registration (201, duplicate 409), login (200, invalid 401), `/auth/me` (200, unauthenticated 401), `/auth/admin-check` (200), and cross-organization member denial (own org 200, other org 403).
+- PASS — No M2 secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
 
 ### Known bugs/blockers
-- The custom sandbox kernel does not provide Docker’s required iptables/netfilter modules. This is an environment limitation, not a project-code error. Windows Docker Desktop should provide the normal Compose networking path.
+- None for M1/M2. Note: committed `tests/` currently holds the 4 unit/smoke tests; live PostgreSQL auth/tenant isolation checks were executed via HTTP against the live Compose stack.
 
 ### Next exact action
-1. On Windows Docker Desktop, run `docker compose up --build` and confirm the API container applies both migrations.
-2. Exercise `/auth/register`, `/auth/login`, `/auth/me`, `/auth/admin-check`, and cross-organization member access through Swagger.
-3. If those checks pass, begin M3 warehouse/product/inventory work.
+1. Begin M3 — Warehouses, products and inventory (warehouse CRUD, delivery regions, product/SKU CRUD, per-warehouse inventory, movement history, atomic reservation/release with non-negative stock constraints, and concurrent reservation test).
 
 ## 5. Compact agent prompts
 
@@ -316,6 +314,20 @@ Append a new entry below every time a task or milestone changes.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
+### [2026-12-05 21:05 IST] — Antigravity — M1/M2 Windows Docker Desktop Compose verification
+- Status: DONE
+- Scope: Complete the blocked M1/M2 Windows Docker Desktop Compose verification from the recorded next action without starting M3.
+- Files changed: `HANDOFF.md` only (local `.env` created from `.env.example` and ignored via `.gitignore`).
+- Implementation summary: No application code edits required. Built and started the full Docker Compose stack on Windows Docker Desktop (Docker 29.7.2, Compose v5.5.1), confirmed Alembic applied `0001_initial` and `0002_auth_tenancy`, verified `/health` and Swagger `/docs` + `/openapi.json`, ran `pytest -v` in the API container, and verified live M2 auth and cross-organization tenant isolation endpoints over HTTP.
+- Commands run: `docker compose up --build -d`, `docker compose ps`, `docker compose logs api`, `docker compose run --rm ... api pytest -v`, live Python HTTP verification against `http://127.0.0.1:8000`, `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"`, `docker compose down -v`.
+- Tests run and actual results: 4 pytest tests passed in 2.62s (`test_password_hash_round_trip`, `test_access_token_contains_tenant_claims`, `test_m2_auth_routes_are_registered`, `test_health_endpoint`); `compileall -q app` passed; `alembic current` confirmed `0002_auth_tenancy (head)`; live HTTP checks passed for `/health` (200), `/docs` (200), `/openapi.json` (200), `/auth/register` (201 / duplicate 409), `/auth/login` (200 / invalid 401), `/auth/me` (200 / unauthenticated 401), `/auth/admin-check` (200), `/auth/organizations/{id}/members` (own org 200, cross-org 403), and `/auth/client-token` invalid credentials (401).
+- Acceptance criteria: M1 PASS; M2 PASS.
+- Commit: See latest Git commit.
+- Known issues: None for M1/M2.
+- Next exact action: Begin M3 — Warehouses, products and inventory.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
 ## 7. Change log
 
 - 2026-12-05 — Initial handoff tracker created. No implementation verified.
@@ -324,6 +336,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — M2 authentication and tenant-isolation implementation added; local checks pass; PostgreSQL integration remains unverified.
 - 2026-12-05 — Authorized Docker/Compose/PostgreSQL installation completed; host PostgreSQL live checks pass; Compose networking is limited by the sandbox kernel.
 - 2026-12-05 — Added rule requiring explicit user permission before installing missing system resources.
+- 2026-12-05 — Verified clean Windows Docker Desktop Compose startup, migrations, pytest suite, and live M2 auth/tenant-isolation endpoints; marked M1 DONE and ready for M3.
 
 
 ## 8. Compact milestone-specific prompts
