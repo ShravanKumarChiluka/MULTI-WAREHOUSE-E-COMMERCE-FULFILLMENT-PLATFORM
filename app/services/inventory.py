@@ -118,6 +118,7 @@ async def reserve_inventory(
     reservation_key: str | None,
     reason: str | None,
     actor: Principal,
+    commit: bool = True,
 ) -> InventoryReservation:
     """Atomically reserve available inventory using row-level locking and DB constraints."""
     warehouse = await _get_org_warehouse(db, organization_id, warehouse_id)
@@ -152,7 +153,8 @@ async def reserve_inventory(
         .with_for_update()
     )
     if item is None or (item.on_hand - item.reserved) < quantity:
-        await db.rollback()
+        if commit:
+            await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Insufficient available inventory")
 
     item.reserved += quantity
@@ -169,21 +171,22 @@ async def reserve_inventory(
     try:
         await db.flush()
     except IntegrityError as exc:
-        await db.rollback()
-        concurrent_existing = await db.scalar(
-            select(InventoryReservation).where(
-                InventoryReservation.organization_id == organization_id,
-                InventoryReservation.reservation_key == key,
-                InventoryReservation.warehouse_id == warehouse_id,
-                InventoryReservation.product_id == product_id,
+        if commit:
+            await db.rollback()
+            concurrent_existing = await db.scalar(
+                select(InventoryReservation).where(
+                    InventoryReservation.organization_id == organization_id,
+                    InventoryReservation.reservation_key == key,
+                    InventoryReservation.warehouse_id == warehouse_id,
+                    InventoryReservation.product_id == product_id,
+                )
             )
-        )
-        if (
-            concurrent_existing is not None
-            and concurrent_existing.status == ReservationStatus.ACTIVE.value
-            and concurrent_existing.quantity == quantity
-        ):
-            return concurrent_existing
+            if (
+                concurrent_existing is not None
+                and concurrent_existing.status == ReservationStatus.ACTIVE.value
+                and concurrent_existing.quantity == quantity
+            ):
+                return concurrent_existing
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Reservation conflict") from exc
 
     db.add(
@@ -203,8 +206,11 @@ async def reserve_inventory(
             actor_id=actor.subject_id,
         )
     )
-    await db.commit()
-    await db.refresh(reservation)
+    if commit:
+        await db.commit()
+        await db.refresh(reservation)
+    else:
+        await db.flush()
     return reservation
 
 
@@ -215,6 +221,7 @@ async def release_reservation(
     reservation_id: int,
     reason: str | None,
     actor: Principal,
+    commit: bool = True,
 ) -> InventoryReservation:
     """Atomically release an active inventory reservation and record a release movement."""
     reservation = await db.scalar(
@@ -228,7 +235,8 @@ async def release_reservation(
     if reservation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
     if reservation.status != ReservationStatus.ACTIVE.value:
-        await db.rollback()
+        if commit:
+            await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Reservation is already released")
 
     item = await db.scalar(
@@ -240,7 +248,8 @@ async def release_reservation(
         .with_for_update()
     )
     if item is None or item.reserved < reservation.quantity:
-        await db.rollback()
+        if commit:
+            await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invalid reserved balance")
 
     item.reserved -= reservation.quantity
@@ -263,6 +272,9 @@ async def release_reservation(
             actor_id=actor.subject_id,
         )
     )
-    await db.commit()
-    await db.refresh(reservation)
+    if commit:
+        await db.commit()
+        await db.refresh(reservation)
+    else:
+        await db.flush()
     return reservation

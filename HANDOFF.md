@@ -11,11 +11,11 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M3 — Warehouses, products and inventory
-- **Current task:** M3 implementation and live PostgreSQL/Compose verification complete; ready to begin M4
+- **Current milestone:** M4 — Orders and allocation
+- **Current task:** M4 implementation and live PostgreSQL/Compose verification complete; ready to begin M5
 - **Current owner:** Antigravity
 - **Last updated:** 2026-12-05
-- **Last verified commit:** 5898823 (M3 implementation commit follows)
+- **Last verified commit:** 8b8fb3c (M4 implementation commit follows)
 - **Known blockers:** None.
 
 ## 1. Mandatory instructions for every AI agent
@@ -126,15 +126,15 @@ Owner: Antigravity
 Acceptance: simultaneous requests cannot reserve more than available stock.
 
 ### M4 — Orders and allocation
-Status: NOT STARTED
-Owner: Unassigned
-- [ ] Order and order-item models.
-- [ ] Order ingestion endpoint.
-- [ ] Idempotency key and request-payload conflict handling.
-- [ ] Warehouse eligibility and priority rules.
-- [ ] Split allocation across warehouses.
-- [ ] Order state machine and status history.
-- [ ] Tests for duplicate orders, allocation and invalid transitions.
+Status: DONE
+Owner: Antigravity
+- [x] Order and order-item models.
+- [x] Order ingestion endpoint.
+- [x] Idempotency key and request-payload conflict handling.
+- [x] Warehouse eligibility and priority rules.
+- [x] Split allocation across warehouses.
+- [x] Order state machine and status history.
+- [x] Tests for duplicate orders, allocation and invalid transitions.
 Acceptance: valid order is persisted once and allocation is deterministic and stock-safe.
 
 ### M5 — Events and distributed workers
@@ -197,10 +197,10 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 
 ### Working features
 - FastAPI application starts with `/health` returning `{"status":"ok"}`.
-- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`) are wired.
+- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`, `0004_orders_allocation`) are wired.
 - M2 models and endpoints exist for organizations, users, and API clients with JWT verification, role checks, `/auth/me`, and organization-scoped member access.
-- M3 models and endpoints exist for warehouses (`/warehouses`, delivery region management `/warehouses/{id}/regions`, operational status, priority), products/SKUs (`/products`), per-warehouse inventory (`/inventory`), stock adjustment + movement history (`/inventory/adjust`, `/inventory/movements`), and atomic row-locked reservation/release (`/inventory/reserve`, `/inventory/reservations`, `/inventory/reservations/{id}/release`).
-- PostgreSQL `CHECK` constraints enforce `on_hand >= 0`, `reserved >= 0`, `reserved <= on_hand`, and `quantity > 0` on reservations; `SELECT ... FOR UPDATE` and unique constraints prevent overselling and duplicate reservation keys.
+- M3 models and endpoints exist for warehouses (`/warehouses`, `/warehouses/{id}/regions`), products/SKUs (`/products`), per-warehouse inventory (`/inventory`, `/inventory/adjust`, `/inventory/movements`), and atomic row-locked reservation/release (`/inventory/reserve`, `/inventory/reservations`, `/inventory/reservations/{id}/release`).
+- M4 models and endpoints exist for orders (`/orders`, `/orders/{id}`, `/orders/{id}/transition`), order items, split warehouse allocations (`order_allocations`), order status history (`order_status_history`), and idempotency records (`idempotency_records`) with SHA-256 request-hash conflict detection, PostgreSQL transaction advisory locking (`pg_advisory_xact_lock`), deterministic active-warehouse + delivery-region + `(priority, id)` split allocation, centralized order state machine validation, and atomic reservation release on cancellation.
 
 ### Installed resources
 - Docker Engine 29.1.3.
@@ -210,28 +210,27 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - User `ubuntu` added to the `docker` group.
 
 ### Files created/changed
-- M3 changes: `app/models.py`, `app/schemas.py`, `app/dependencies.py`, `app/services/__init__.py`, `app/services/inventory.py`, `app/warehouses.py`, `app/products.py`, `app/inventory.py`, `app/main.py`, `alembic/versions/0003_warehouses_inventory.py`, `tests/test_m3_inventory.py`, `HANDOFF.md`.
+- M4 changes: `app/models.py`, `app/schemas.py`, `app/services/inventory.py`, `app/services/orders.py`, `app/orders.py`, `app/main.py`, `alembic/versions/0004_orders_allocation.py`, `tests/test_m4_orders.py`, `HANDOFF.md`.
 
 ### Commands actually run
-- `docker compose up --build -d` → rebuilt API image and started `postgres`, `redis`, `rabbitmq`, and `api` cleanly.
-- `docker compose logs api` → confirmed migrations `0001_initial`, `0002_auth_tenancy`, and `0003_warehouses_inventory` applied before Uvicorn startup.
-- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0003_warehouses_inventory (head)`.
-- `docker compose run --rm --no-deps -v ...\tests:/app/tests:ro -v ...\pytest.ini:/app/pytest.ini:ro api pytest -v` → 8 passed in 5.68s.
-- Live HTTP M3 smoke check against `http://127.0.0.1:8000` (`/openapi.json`, `/auth/register`, `/warehouses`, `/products`, `/inventory/adjust`, `/inventory/reserve`, `/inventory/reservations/{id}/release`) → passed (`M3_LIVE_SMOKE_PASSED`).
+- `docker compose up --build -d` and `docker compose up --build -d api` → rebuilt API image and started `postgres`, `redis`, `rabbitmq`, and `api` cleanly.
+- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0004_orders_allocation (head)`.
+- `docker compose run --rm --no-deps -v ...\tests:/app/tests:ro -v ...\pytest.ini:/app/pytest.ini:ro api pytest -v` → 13 passed in 10.80s.
+- Live HTTP M4 smoke check against `http://127.0.0.1:8000` (`POST /auth/register`, `/products`, `/warehouses`, `/inventory/adjust`, `/orders`, `/orders/{id}/transition`) → passed (`M4_FINAL_SMOKE_PASSED`).
 - `docker compose down -v` → stopped and removed test containers and volumes cleanly.
 
 ### Test results
-- PASS — 8 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL): 1 health test, 3 M2 auth/security unit tests, and 4 M3 tests covering route registration, schema normalization/validation, warehouse/product/inventory CRUD, tenant isolation, role enforcement, negative-stock DB constraints, movement history, idempotent reservation keys, and 20-way concurrent reservation oversell protection.
+- PASS — 13 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL): 1 health test, 3 M2 auth/security unit tests, 4 M3 warehouse/product/inventory/concurrency tests, and 5 M4 tests covering route registration, canonical request-hash determinism, idempotent replay vs. 409 payload conflict, deterministic priority + split allocation, tenant isolation, invalid-transition rejection, cancellation reservation release, and 10-way concurrent duplicate idempotency + stock safety.
 - PASS — Python compilation (`python -m compileall -q app`).
-- PASS — Live Windows Compose PostgreSQL migration to `0003_warehouses_inventory (head)`.
-- PASS — Live Compose HTTP M3 smoke test and Swagger `/docs` + `/openapi.json`.
+- PASS — Live Windows Compose PostgreSQL migration to `0004_orders_allocation (head)`.
+- PASS — Live Compose HTTP M4 smoke test.
 - PASS — No secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
 
 ### Known bugs/blockers
 - None.
 
 ### Next exact action
-1. Begin M4 — Orders and allocation (order and order-item models, order ingestion with idempotency key + payload hash conflict handling, deterministic warehouse eligibility/priority and split allocation reusing `app/services/inventory.py`, centralized order state machine + status history, and API/allocation tests).
+1. Begin M5 — Events and distributed workers (versioned event envelope + correlation ID, transactional outbox table + publisher, durable RabbitMQ exchanges/queues, separate `aio-pika` worker process with manual ack after DB commit, bounded retry/backoff, dead-letter queue + failed-job record, and idempotent event consumer).
 
 ## 5. Compact agent prompts
 
@@ -334,6 +333,20 @@ Append a new entry below every time a task or milestone changes.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
+### [2026-12-05 22:59 IST] — Antigravity — M4 orders and allocation
+- Status: DONE
+- Scope: M4 only — order and order-item models, idempotent order ingestion with SHA-256 request-hash conflict handling, deterministic warehouse eligibility/priority and split allocation, centralized order state machine with status history, and API/allocation/transition tests.
+- Files changed: `app/models.py`, `app/schemas.py`, `app/services/inventory.py`, `app/services/orders.py`, `app/orders.py`, `app/main.py`, `alembic/versions/0004_orders_allocation.py`, `tests/test_m4_orders.py`, `HANDOFF.md`.
+- Implementation summary: Added `OrderStatus`, `Order`, `OrderItem`, `OrderAllocation`, `OrderStatusHistory`, and `IdempotencyRecord` plus migration `0004_orders_allocation`. Extended `reserve_inventory` and `release_reservation` in `app/services/inventory.py` with `commit: bool = True` so multi-warehouse split allocations and cancellations run in a single atomic DB transaction. Implemented `create_order_with_allocation` using `pg_advisory_xact_lock`, SHA-256 canonical payload hashing, deterministic `(priority, id)` allocation across active region-matched warehouses with ordered row locking, and `transition_order_status` releasing reservations on cancellation.
+- Commands run: `docker compose up --build -d`, `docker compose up --build -d api`, `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"`, `docker compose run --rm --no-deps ... api pytest -v`, live HTTP M4 smoke script, `docker compose down -v`.
+- Tests run and actual results: `pytest -v` in API container passed 13/13 in 10.80s (including M4 route/schema/hash tests, split allocation + priority + rollback on short stock, idempotent replay vs. 409 conflict, invalid transition rejection, cancellation reservation release, and 10-way concurrent duplicate idempotency + competing orders); `compileall -q app` passed; `alembic current` confirmed `0004_orders_allocation (head)`; live HTTP smoke test passed (`M4_FINAL_SMOKE_PASSED`).
+- Acceptance criteria: M4 PASS.
+- Commit: See latest Git commit.
+- Known issues: None.
+- Next exact action: Begin M5 — Events and distributed workers.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
 ## 7. Change log
 
 - 2026-12-05 — Initial handoff tracker created. No implementation verified.
@@ -344,6 +357,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — Added rule requiring explicit user permission before installing missing system resources.
 - 2026-12-05 — Verified clean Windows Docker Desktop Compose startup, migrations, pytest suite, and live M2 auth/tenant-isolation endpoints; marked M1 DONE and ready for M3.
 - 2026-12-05 — Implemented and verified M3 (warehouses, delivery regions, products/SKUs, per-warehouse inventory, movement history, atomic reserve/release, DB constraints, and concurrent reservation test); ready for M4.
+- 2026-12-05 — Implemented and verified M4 (orders, order items, idempotency records with request-hash conflict detection, deterministic split allocation, centralized order state machine and status history, and tests); ready for M5.
 
 
 ## 8. Compact milestone-specific prompts

@@ -3,15 +3,17 @@ from fastapi import FastAPI
 from app.auth import router as auth_router
 from app.core.config import get_settings
 from app.inventory import router as inventory_router
+from app.orders import router as orders_router
 from app.products import router as products_router
 from app.warehouses import router as warehouses_router
 
 settings = get_settings()
-app = FastAPI(title=settings.app_name, version="0.3.0")
+app = FastAPI(title=settings.app_name, version="0.4.0")
 app.include_router(auth_router)
 app.include_router(warehouses_router)
 app.include_router(products_router)
 app.include_router(inventory_router)
+app.include_router(orders_router)
 
 
 @app.get("/health", tags=["system"])

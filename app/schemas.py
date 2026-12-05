@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models import WarehouseStatus
+from app.models import OrderStatus, WarehouseStatus
 
 
 class RegisterRequest(BaseModel):
@@ -205,3 +205,94 @@ class InventoryMovementResponse(BaseModel):
     actor_type: str | None
     actor_id: int | None
     created_at: datetime
+
+
+class OrderItemCreate(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(gt=0)
+
+
+class OrderCreate(BaseModel):
+    delivery_region: str = Field(min_length=1, max_length=64)
+    external_reference: str | None = Field(default=None, max_length=128)
+    items: list[OrderItemCreate] = Field(min_length=1)
+
+    @field_validator("delivery_region")
+    @classmethod
+    def normalize_delivery_region(cls, value: str) -> str:
+        cleaned = value.strip().upper()
+        if not cleaned:
+            raise ValueError("delivery_region must not be blank")
+        return cleaned
+
+    @field_validator("external_reference")
+    @classmethod
+    def normalize_external_reference(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("items")
+    @classmethod
+    def validate_unique_products(cls, value: list[OrderItemCreate]) -> list[OrderItemCreate]:
+        seen: set[int] = set()
+        for item in value:
+            if item.product_id in seen:
+                raise ValueError(f"Duplicate product_id {item.product_id} in order items")
+            seen.add(item.product_id)
+        return value
+
+
+class OrderTransitionRequest(BaseModel):
+    to_status: OrderStatus
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class OrderItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int
+    quantity: int
+
+
+class OrderAllocationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    order_item_id: int
+    warehouse_id: int
+    product_id: int
+    reservation_id: int
+    quantity: int
+    created_at: datetime
+
+
+class OrderStatusHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    from_status: str | None
+    to_status: str
+    reason: str | None
+    actor_type: str | None
+    actor_id: int | None
+    created_at: datetime
+
+
+class OrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    order_number: str
+    external_reference: str | None
+    delivery_region: str
+    status: str
+    idempotency_key: str | None
+    created_at: datetime
+    updated_at: datetime
+    items: list[OrderItemResponse]
+    allocations: list[OrderAllocationResponse]
+    status_history: list[OrderStatusHistoryResponse]
