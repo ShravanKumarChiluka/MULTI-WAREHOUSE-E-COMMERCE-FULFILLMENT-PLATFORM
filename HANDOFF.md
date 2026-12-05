@@ -31,6 +31,7 @@ Before making changes:
 8. Do not claim tests passed unless you actually ran them.
 9. Do not mark a task DONE if it is only partially implemented.
 10. If another agent is actively editing the same module, stop and coordinate.
+11. If a required system resource or tool is not installed, report the exact missing resource and ask the user for explicit permission before attempting installation. Do not install Docker, PostgreSQL, Docker Desktop, package managers, or other system-level resources without permission.
 
 After each task:
 1. Run the relevant tests, lint/type checks if configured, and a startup/smoke test.
@@ -303,6 +304,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — M1 foundation implemented; local tests pass; Docker/PostgreSQL acceptance remains blocked by sandbox tooling.
 - 2026-12-05 — Local commit created and pushed to GitHub after credentials became available.
 - 2026-12-05 — M2 authentication and tenant-isolation implementation added; local checks pass; PostgreSQL integration remains unverified.
+- 2026-12-05 — Added rule requiring explicit user permission before installing missing system resources.
 
 
 ## 8. Compact milestone-specific prompts
