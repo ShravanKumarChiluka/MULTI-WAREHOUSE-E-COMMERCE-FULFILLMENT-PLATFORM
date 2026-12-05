@@ -16,7 +16,7 @@
 - **Current owner:** Manus
 - **Last updated:** 2026-12-05
 - **Last verified commit:** M1 foundation commit (see latest Git commit)
-- **Known blockers:** Docker/Compose and PostgreSQL are not installed in the current sandbox; Compose startup and live PostgreSQL migration cannot be verified here.
+- **Known blockers:** Docker/Compose and PostgreSQL are not installed in the current sandbox; Compose startup and live PostgreSQL migration cannot be verified here. The GitHub push was rejected with HTTP 403 for the configured remote credentials.
 
 ## 1. Mandatory instructions for every AI agent
 
@@ -227,6 +227,7 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 
 ### Known bugs/blockers
 - The implementation has no verified live PostgreSQL/Compose run in this sandbox. Run the acceptance check on Windows with Docker Desktop and Compose installed.
+- The local commit exists, but pushing to the supplied GitHub remote was rejected with HTTP 403; remote credentials/permission need correction.
 
 ### Next exact action
 1. On the Windows project folder, install/start Docker Desktop and verify `docker --version` and `docker compose version`.
@@ -284,6 +285,7 @@ Append a new entry below every time a task or milestone changes.
 
 - 2026-12-05 — Initial handoff tracker created. No implementation verified.
 - 2026-12-05 — M1 foundation implemented; local tests pass; Docker/PostgreSQL acceptance remains blocked by sandbox tooling.
+- 2026-12-05 — Local commit created; GitHub push rejected with HTTP 403 by the configured remote.
 
 
 ## 8. Compact milestone-specific prompts
