@@ -1,0 +1,22 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "Rockfort Fulfillment Platform"
+    environment: str = "development"
+    database_url: str = "postgresql+asyncpg://fulfillment:fulfillment@postgres:5432/fulfillment"
+    alembic_database_url: str | None = None
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @property
+    def sync_database_url(self) -> str:
+        url = self.alembic_database_url or self.database_url
+        return url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

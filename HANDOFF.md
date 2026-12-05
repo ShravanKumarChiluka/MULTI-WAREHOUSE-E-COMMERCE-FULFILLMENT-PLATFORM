@@ -1,0 +1,318 @@
+# Rockfort Fulfillment Platform — AI Handoff Tracker
+
+> **Purpose:** This file is the single source of truth for Claude and Google Antigravity.
+> Update it after every task. Never assume work is complete unless the code exists and the relevant checks pass.
+
+## 0. Project status
+
+- **Project:** Multi-Warehouse E-Commerce Fulfillment Platform
+- **Internal target:** Sunday, 6 December 2026, 6:00 PM IST
+- **Official deadline:** Monday, 7 December 2026, 6:00 PM IST
+- **OS:** Windows 10/11
+- **Backend:** Python + FastAPI
+- **Status:** BLOCKED
+- **Current milestone:** M1 — Project foundation
+- **Current task:** M1 implementation complete; Docker/PostgreSQL acceptance verification pending
+- **Current owner:** Manus
+- **Last updated:** 2026-12-05
+- **Last verified commit:** M1 foundation commit (see latest Git commit)
+- **Known blockers:** Docker/Compose and PostgreSQL are not installed in the current sandbox; Compose startup and live PostgreSQL migration cannot be verified here.
+
+## 1. Mandatory instructions for every AI agent
+
+Before making changes:
+1. Read this entire file.
+2. Inspect the existing repository and current Git status.
+3. Do not overwrite working code or discard user changes.
+4. Work only on the assigned task. Do not start unrelated features.
+5. Do not introduce paid services, paid APIs or cloud dependencies.
+6. Do not add secrets. Use `.env.example` with placeholders only.
+7. Prefer the smallest working implementation over unnecessary abstractions.
+8. Do not claim tests passed unless you actually ran them.
+9. Do not mark a task DONE if it is only partially implemented.
+10. If another agent is actively editing the same module, stop and coordinate.
+
+After each task:
+1. Run the relevant tests, lint/type checks if configured, and a startup/smoke test.
+2. Inspect `git diff` and ensure no secrets or unrelated changes were added.
+3. Update the task status below.
+4. Update the current state, changed files, commands run, actual test results, remaining issues and next action.
+5. Add a concise handoff note for the next agent.
+6. Commit the working change with a meaningful message, unless the user asks to batch commits.
+7. Never overwrite the history of this file. Add a new entry to the change log.
+
+**Task statuses:** `NOT STARTED`, `IN PROGRESS`, `BLOCKED`, `DONE`, `DEFERRED`.
+
+**Agent handoff rule:** Only one agent should edit a given module at a time. The other agent may review it or work on a clearly separate module. Before switching agents, the current agent must save this file and report the exact next action.
+
+## 2. Agreed architecture and decisions
+
+### Core stack
+- FastAPI + Pydantic
+- PostgreSQL
+- SQLAlchemy 2.x + Alembic
+- Redis (cache and rate limiting)
+- RabbitMQ
+- `aio-pika` for explicit asynchronous RabbitMQ consumers and acknowledgements
+- JWT authentication and password hashing
+- Pytest
+- Locust
+- Docker Compose
+- Prometheus metrics if time permits
+- Swagger/OpenAPI from FastAPI
+
+### Architecture
+- Modular monolith for the HTTP API.
+- Separate worker processes/containers; no application-local state.
+- PostgreSQL is the source of truth.
+- Transactional outbox: business record and outbox event committed in one DB transaction.
+- At-least-once message delivery; consumers must be idempotent.
+- Inventory reservation uses database transactions, conditional updates/row locking and uniqueness constraints.
+- Simulated payment and shipping providers only.
+- No real payment credentials or external paid APIs.
+- No frontend; Swagger is the demo interface.
+
+### Important engineering rules
+- Every tenant-owned record is scoped to `organization_id`.
+- Never trust a client-supplied organization ID; derive tenant identity from authenticated credentials.
+- Inventory must never go negative.
+- Reservation and inventory movement must be committed atomically.
+- External provider calls must not occur while holding a database transaction open.
+- Webhook event IDs must be unique and duplicate deliveries harmless.
+- Validate all order state transitions in one service.
+- Do not claim exactly-once delivery. Implement at-least-once delivery plus idempotent processing.
+- Worker crash recovery must be tested, not merely described.
+
+## 3. Milestone tracker
+
+### M1 — Foundation
+Status: BLOCKED
+Owner: Unassigned
+- [ ] Verify Python, Docker, Docker Compose and Git.
+- [ ] Create public GitHub repository.
+- [ ] Create FastAPI app and project structure.
+- [ ] Add configuration and `.env.example`.
+- [ ] Add PostgreSQL service and SQLAlchemy connection.
+- [ ] Add Alembic migration setup.
+- [ ] Add Dockerfile and Docker Compose.
+- [ ] Add `/health` endpoint.
+- [ ] Verify API starts and Swagger loads.
+Acceptance: `docker compose up` starts API and PostgreSQL; health endpoint succeeds; migration runs.
+
+### M2 — Authentication and tenant isolation
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] Organization, user and API client models.
+- [ ] Password hashing and JWT login.
+- [ ] Roles: Super Admin, Organization Admin, Warehouse Manager, API Client.
+- [ ] Role/permission dependencies.
+- [ ] Organization-scoped query enforcement.
+- [ ] Tests proving cross-organization access is denied.
+Acceptance: login works; role checks work; tenant isolation tests pass.
+
+### M3 — Warehouses, products and inventory
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] Warehouse CRUD, operational status and delivery regions.
+- [ ] Product and SKU CRUD.
+- [ ] Per-warehouse inventory.
+- [ ] Inventory adjustment endpoint and movement history.
+- [ ] Atomic reservation/release operation.
+- [ ] Constraints preventing negative stock.
+- [ ] Concurrent reservation test.
+Acceptance: simultaneous requests cannot reserve more than available stock.
+
+### M4 — Orders and allocation
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] Order and order-item models.
+- [ ] Order ingestion endpoint.
+- [ ] Idempotency key and request-payload conflict handling.
+- [ ] Warehouse eligibility and priority rules.
+- [ ] Split allocation across warehouses.
+- [ ] Order state machine and status history.
+- [ ] Tests for duplicate orders, allocation and invalid transitions.
+Acceptance: valid order is persisted once and allocation is deterministic and stock-safe.
+
+### M5 — Events and distributed workers
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] Versioned event envelope and correlation ID.
+- [ ] Outbox table and publisher.
+- [ ] RabbitMQ durable exchanges/queues.
+- [ ] Separate worker process using `aio-pika`.
+- [ ] Manual acknowledgement after successful DB commit.
+- [ ] Retry policy with bounded attempts/backoff.
+- [ ] Dead-letter queue and failed-job record.
+- [ ] Idempotent event consumer.
+Acceptance: order event is published from outbox; worker processes it; transient failure retries; exhausted failure is inspectable.
+
+### M6 — Payment, shipping and crash recovery
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] Fake payment provider: success, failure and delayed result.
+- [ ] Fake shipping provider: success, failure and delayed result.
+- [ ] HMAC webhook signature verification.
+- [ ] Duplicate and out-of-order webhook handling.
+- [ ] Reservation expiry and compensation.
+- [ ] Manual failed-job replay endpoint/command.
+- [ ] Crash-after-reservation-before-ack test.
+- [ ] Crash-before-transaction-commit test.
+Acceptance: redelivery after crash does not reserve inventory twice; final stock and reservation rows are correct.
+
+### M7 — Seed data, tests and observability
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] Idempotent seed script: 3 organizations.
+- [ ] Seed 10 warehouses and 100 products.
+- [ ] Seed at least 1,000 orders and sufficient order items.
+- [ ] Seed inventory, payments and shipments.
+- [ ] Tests for auth, tenant isolation, duplicate requests and concurrency.
+- [ ] Tests for retries, replay and worker recovery.
+- [ ] Structured logs and correlation IDs.
+- [ ] `/health`, `/ready` and `/metrics`.
+- [ ] Locust script and measured results.
+Acceptance: seed script is repeatable; critical tests pass; load test results are recorded honestly.
+
+### M8 — Submission
+Status: NOT STARTED
+Owner: Unassigned
+- [ ] README with setup in fewer than 10 commands.
+- [ ] Architecture diagram and event flow.
+- [ ] `.env.example`; no real secrets committed.
+- [ ] Test credentials for local demo.
+- [ ] OpenAPI/Swagger and sample requests.
+- [ ] Decisions: chosen, skipped and why.
+- [ ] Docker Compose clean-start verification.
+- [ ] Meaningful Git commits.
+- [ ] 5–10 minute screen recording.
+- [ ] Upload recording to Drive; verify Anyone with link / Viewer.
+- [ ] Verify public GitHub repository and final submission.
+Acceptance: a fresh clone can be started locally using README instructions; recording link opens without requesting access.
+
+## 4. Current implementation state
+
+### Working features
+- FastAPI application imports and starts with `/health` returning `{"status":"ok"}`.
+- Environment-backed settings and async SQLAlchemy session/engine are wired.
+- Alembic configuration and the `0001_initial` migration are present.
+- Compose definition includes API, PostgreSQL, Redis and RabbitMQ services with health dependencies.
+
+### Files created/changed
+- `app/` — FastAPI app, settings, SQLAlchemy base and async session dependency.
+- `alembic/`, `alembic.ini` — migration environment and initial migration.
+- `Dockerfile`, `docker-compose.yml` — container and local dependency topology.
+- `.env.example`, `.gitignore`, `requirements.txt`, `pytest.ini`, `README.md` — configuration, hygiene, pinned dependencies, test setup and M1 instructions.
+- `tests/test_health.py` — health endpoint smoke test.
+- `HANDOFF.md` — this tracker.
+
+### Commands actually run
+- `python3 --version` → Python 3.12.3.
+- `docker --version` and `docker compose version` → unavailable: `docker: command not found`.
+- `git --version` → Git 2.43.0; GitHub CLI 2.103.3.
+- `gh repo clone ShravanKumarChiluka/MULTI-WAREHOUSE-E-COMMERCE-FULFILLMENT-PLATFORM` → cloned empty repository successfully.
+- `.venv/bin/pip install -r requirements.txt` → completed successfully.
+- `.venv/bin/pytest -q` → passed: 1 test.
+- `.venv/bin/alembic upgrade head --sql` → passed offline validation; generated `0001_initial` migration SQL.
+- `.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 18000` plus `curl http://127.0.0.1:18000/health` → passed; response `{"status":"ok"}`.
+- `docker compose config` → not run successfully because Docker is unavailable in the sandbox.
+
+### Test results
+- PASS — health smoke test: `1 passed`.
+- PASS — live local Uvicorn `/health` smoke test.
+- PASS — Alembic offline SQL generation for the initial migration.
+- NOT VERIFIED — live PostgreSQL migration and `docker compose up --build`, because Docker and PostgreSQL are unavailable in this environment.
+- PASS — `git diff --check`; no whitespace errors.
+- PASS — secret-pattern scan; no private keys or API-key-shaped values found. `.env` is ignored and only `.env.example` is committed.
+
+### Known bugs/blockers
+- The implementation has no verified live PostgreSQL/Compose run in this sandbox. Run the acceptance check on Windows with Docker Desktop and Compose installed.
+
+### Next exact action
+1. On the Windows project folder, install/start Docker Desktop and verify `docker --version` and `docker compose version`.
+2. Copy `.env.example` to `.env`.
+3. Run `docker compose up --build`; confirm the API container runs `alembic upgrade head` and `GET http://localhost:8000/health` returns `{"status":"ok"}`.
+4. Do not start M2 until the Compose/PostgreSQL acceptance check is complete.
+
+## 5. Compact agent prompts
+
+### Prompt A — Start or continue a task
+Read `HANDOFF.md` first. Inspect the repository and Git status. Work only on [MILESTONE/TASK]. Follow the architecture and rules in the handoff file. Implement the smallest complete working solution. Run the relevant tests and smoke checks. Do not claim unrun tests passed. Update `HANDOFF.md` with status, changed files, commands, actual results, blockers and the next exact action. Review the diff for secrets and unrelated changes. Commit the work with a meaningful message. Do not start the next milestone.
+
+### Prompt B — Continue after another AI ran out of context
+Read `HANDOFF.md` and inspect the repository, Git status and latest commits. Treat the handoff file and actual code as the source of truth; if they disagree, report the discrepancy and trust verified code/tests. Identify the first incomplete task and its acceptance criteria. Continue from the recorded next exact action. Do not rebuild completed work. Run tests, update the handoff file and commit only verified changes.
+
+### Prompt C — Independent code review
+Read `HANDOFF.md`. Review only [MODULE/COMMIT]. Do not modify files unless explicitly asked. Look for correctness, security, tenant isolation, transaction boundaries, concurrency bugs, duplicate side effects, failure handling and missing tests. Report findings by severity with file and line references, reproduction steps and the smallest recommended fix. Do not report style-only issues unless they create a real risk.
+
+### Prompt D — Final submission audit
+Read `HANDOFF.md` and inspect the full repository. Do not make broad rewrites. Verify each acceptance criterion against code and tests. Run the clean Docker Compose startup, migrations, seeder, critical tests and load test if time allows. Check README setup commands, `.env.example`, secret leakage, public repo readiness, architecture diagram, demo credentials and recording link. Update the handoff file with PASS/FAIL/NOT VERIFIED for every requirement and list only critical remaining fixes.
+
+## 6. Task completion / handoff entry template
+
+Append a new entry below every time a task or milestone changes.
+
+### [YYYY-MM-DD HH:MM IST] — [Agent] — [Task]
+- Status: DONE / IN PROGRESS / BLOCKED / DEFERRED
+- Scope:
+- Files changed:
+- Implementation summary:
+- Commands run:
+- Tests run and actual results:
+- Acceptance criteria: PASS / FAIL / NOT VERIFIED
+- Commit:
+- Known issues:
+- Next exact action:
+- Safe for another agent to continue: YES / NO
+- Module ownership / files currently being edited:
+
+### [2026-12-05 19:52 IST] — Manus — M1 foundation
+- Status: BLOCKED
+- Scope: M1 only — FastAPI foundation, environment configuration, PostgreSQL/SQLAlchemy/Alembic wiring, Dockerfile, Compose services for API/PostgreSQL/Redis/RabbitMQ, `/health`, and smoke test.
+- Files changed: `app/`, `alembic/`, `alembic.ini`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `.gitignore`, `README.md`, `requirements.txt`, `pytest.ini`, `tests/test_health.py`, `HANDOFF.md`.
+- Implementation summary: Small pinned dependency set; async SQLAlchemy engine/session; environment-backed settings; initial Alembic migration; Compose health dependencies; API health endpoint. No M2 code started.
+- Commands run: See section 4 above.
+- Tests run and actual results: 1 pytest passed; live Uvicorn health check passed; Alembic offline migration generation passed; Compose/PostgreSQL live verification not possible because Docker/PostgreSQL are unavailable in the sandbox.
+- Acceptance criteria: NOT VERIFIED in this environment; implementation is ready for the Windows Docker Desktop check.
+- Commit: M1 foundation commit.
+- Known issues: Docker/Compose/PostgreSQL acceptance check remains outstanding.
+- Next exact action: Run `docker compose up --build`, verify migration and `/health`, then proceed only if M1 passes.
+- Safe for another agent to continue: YES, after the stated acceptance check.
+- Module ownership / files currently being edited: None; M1 files are complete.
+
+## 7. Change log
+
+- 2026-12-05 — Initial handoff tracker created. No implementation verified.
+- 2026-12-05 — M1 foundation implemented; local tests pass; Docker/PostgreSQL acceptance remains blocked by sandbox tooling.
+
+
+## 8. Compact milestone-specific prompts
+
+Use one prompt at a time. Replace `[TASK]` if splitting a milestone into smaller tasks.
+
+### M1 — Foundation
+Read `HANDOFF.md`. Implement M1 only: FastAPI app, settings from environment, PostgreSQL connection, SQLAlchemy base/session, Alembic, Dockerfile, Compose services for API/PostgreSQL/Redis/RabbitMQ, and `/health`. Keep dependencies minimal and pin compatible versions. Add a short smoke test. Run Compose, migration and health check. Update the handoff file and commit. Stop after M1.
+
+### M2 — Authentication and tenancy
+Read `HANDOFF.md`. Implement M2 only: organizations, users, API clients, secure password hashing, JWT login, role dependencies for the four required roles, and organization-scoped authorization. Add tests for each role and cross-organization denial. Never accept tenant identity from an untrusted request body. Run tests, update handoff and commit. Stop after M2.
+
+### M3 — Warehouse and inventory
+Read `HANDOFF.md`. Implement M3 only: warehouses, delivery regions, products/SKUs, per-warehouse inventory, adjustment history, and atomic reserve/release operations. Use PostgreSQL constraints and transactional conditional updates or row locks; prevent negative stock. Add a concurrent reservation test proving no oversell. Run tests, update handoff and commit. Stop after M3.
+
+### M4 — Orders and allocation
+Read `HANDOFF.md`. Implement M4 only: order ingestion, order items, idempotency records with request hash, deterministic warehouse eligibility/priority allocation, split allocations, centralized order state transitions and status history. Same key/same payload returns the existing order; same key/different payload returns conflict. Add API and allocation tests. Run tests, update handoff and commit. Stop after M4.
+
+### M5 — Outbox and RabbitMQ workers
+Read `HANDOFF.md`. Implement M5 only: versioned event envelope, correlation ID, transactional outbox, publisher, durable RabbitMQ topology and a separate `aio-pika` worker process. Acknowledge only after the database transaction commits. Implement bounded retry/backoff, dead-letter routing, failed-job visibility and idempotent event handling. Add integration tests. Do not use in-memory queues. Run tests, update handoff and commit. Stop after M5.
+
+### M6 — Providers and crash recovery
+Read `HANDOFF.md`. Implement M6 only: deterministic fake payment/shipping providers, HMAC-signed webhooks, duplicate/out-of-order event protection, reservation expiry, compensation and manual replay. Add a deterministic test hook that crashes the worker after reservation commit but before message ack. Verify redelivery creates exactly one reservation and one inventory movement, with correct stock. Also test crash before transaction commit. Run tests, update handoff and commit. Stop after M6.
+
+### M7 — Seed, tests and metrics
+Read `HANDOFF.md`. Implement M7 only: repeatable deterministic seed data meeting the required counts, critical integration/concurrency/recovery tests, structured logs and correlation IDs, health/readiness/metrics endpoints, and a Locust scenario. Run the seed twice and verify no duplicate demo data. Run tests and load test; record actual hardware/configuration and measured results, never invent figures. Update handoff and commit. Stop after M7.
+
+### M8 — Submission pack
+Read `HANDOFF.md`. Implement M8 only: concise README, Mermaid architecture diagram, sample API requests, demo credentials, setup in fewer than 10 commands, decisions/limitations, test and load-test results. Verify `.env` and secrets are not tracked. Perform a clean Compose startup and critical demo. Prepare a 5–10 minute recording checklist and verify the public Drive link manually. Update handoff and commit. Do not claim a video or link exists until verified.
+
+### Emergency scope-cut prompt
+Read `HANDOFF.md` and inspect current code/tests. We have limited time. Do not rewrite working code. Identify the smallest changes needed to make the core demo reliable: login/tenant isolation, order submission/idempotency, safe inventory allocation, outbox-to-RabbitMQ processing, and worker crash recovery. Defer optional dashboards, frontend, Kubernetes, Terraform and tracing. Implement only the highest-priority fix, test it, update handoff and commit.
