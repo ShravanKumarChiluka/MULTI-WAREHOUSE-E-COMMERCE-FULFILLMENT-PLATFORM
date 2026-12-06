@@ -12,10 +12,10 @@
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
 - **Current milestone:** M8 — Submission
-- **Current task:** Submission README, Mermaid architecture/event diagrams, Compose healthcheck/clean-start demo verification, secrets check, public GitHub check, and recording checklist complete; awaiting user 5–10 min screen recording, Google Drive upload/link check, and final submission
+- **Current task:** M8 technical pack + minimal Control Plane web UI (`/` & `/ui`) verified with 26/26 tests passing; awaiting user 5–10 min screen recording, Google Drive upload/link check, and final submission
 - **Current owner:** Antigravity -> User (for manual video recording & Drive submission)
 - **Last updated:** 2026-12-06
-- **Last verified commit:** db4fd77 (M8 documentation/Compose verification commit follows)
+- **Last verified commit:** 168e4a1 (Minimal UI + docs commit follows)
 - **Known blockers:** Manual 5–10 minute screen recording, Google Drive upload (`Anyone with link -> Viewer`), and final submission verification require user action outside agent tooling.
 
 ## 1. Mandatory instructions for every AI agent
@@ -401,9 +401,23 @@ Append a new entry below every time a task or milestone changes.
 - Commands run: `git ls-files; git check-ignore -v .env`, `Invoke-RestMethod https://api.github.com/repos/ShravanKumarChiluka/MULTI-WAREHOUSE-E-COMMERCE-FULFILLMENT-PLATFORM`, `docker compose down -v; docker compose up --build -d --wait; docker compose exec -T api python -m app.seed`, live HTTP M8 clean-start demo script against `http://127.0.0.1:8000`, `docker compose down -v`.
 - Tests run and actual results: Clean Compose startup + `app.seed` passed; live HTTP critical demo (`M8_CLEAN_DEMO_PASSED order_id=1051 outbox_status=published processed_count=1`) + Swagger `/docs` + `/openapi.json` returned 200; `.env` verified ignored/untracked; GitHub repo verified public.
 - Acceptance criteria: Fresh clone startup & demo criteria PASS; 5–10 minute screen recording, Drive upload (`Anyone with link -> Viewer`), and final submission remain PENDING manual user action.
-- Commit: See latest Git commit.
+- Commit: `168e4a1`.
 - Known issues: None in repository code/docs.
 - Next exact action: User records 5–10 minute demo video using `README.md` checklist, uploads to Google Drive (`Anyone with link -> Viewer`), verifies link in incognito, and submits.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
+### [2026-12-06 11:06 IST] — Antigravity — Minimal interactive Control Plane Web UI
+- Status: DONE (Repository work)
+- Scope: Minimal single-file static HTML/JS dashboard served directly by FastAPI at `/` and `/ui` (`app/static/index.html`, `app/main.py`) with zero extra build containers or dependencies.
+- Files changed: `app/static/index.html`, `app/main.py`, `tests/test_ui.py`, `README.md`, `HANDOFF.md`.
+- Implementation summary: Added `app/static/index.html` providing live `/ready` dependency health pills, tenant login presets + JWT session state, warehouses/products/inventory tabs + stock adjustment form, idempotent order creation (`Idempotency-Key`, `X-Correlation-ID`, 409 conflict test), order list with inline Pay / Ship / Cancel + reservation expiry actions, Outbox/Processed/Failed-Jobs event inspector with DLQ Replay button, and an API activity/correlation trace log. Served via `FileResponse` at `/` and `/ui` in `app/main.py` (`include_in_schema=False`).
+- Commands run: `docker compose down -v; docker compose up --build -d --wait; docker compose exec -T api python -m app.seed`, live `Invoke-WebRequest http://127.0.0.1:8000/` & `/ui`, `docker compose stop worker; docker compose run --rm --no-deps -T ... api sh -c "python -m compileall -q app tests && pytest -v"`, `docker compose down -v`.
+- Tests run and actual results: Both `/` and `/ui` returned HTTP `200` against live Compose; `compileall` passed; `pytest -v` passed **26/26 in 33.19s** including `tests/test_ui.py::test_minimal_ui_served_on_root_and_ui`.
+- Acceptance criteria: Minimal frontend operational and verified against live Docker Compose stack.
+- Commit: See latest Git commit.
+- Known issues: None.
+- Next exact action: User follows `README.md` checklist for 5–10 minute recording, Google Drive upload (`Anyone with link -> Viewer`), and final submission.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
@@ -422,6 +436,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-06 — Implemented and verified M6 (deterministic fake payment/shipping providers, HMAC webhooks with duplicate/out-of-order protection, reservation expiry & failure compensation, manual failed-job replay, and RabbitMQ/PostgreSQL crash-recovery tests); ready for M7.
 - 2026-12-06 — Implemented and verified M7 (idempotent seed script for 3 orgs / 10 warehouses / 100 products / 1,050 orders, full 25-test suite including live auth/RBAC/isolation and crash recovery, structured JSON logs with `X-Correlation-ID`, `/health`, `/ready`, `/metrics`, and headless Locust load test with measured results); ready for M8.
 - 2026-12-06 — Completed M8 technical submission pack (`README.md`, Mermaid diagrams, `docker-compose.yml` `/ready` healthcheck, secret/public-repo audit, and clean-start Compose demo verification); awaiting manual screen recording, Google Drive upload, and final submission.
+- 2026-12-06 — Added minimal static HTML/JS Control Plane web UI (`app/static/index.html` at `/` and `/ui`), updated `README.md`, and verified 26/26 tests passing in Docker Compose.
 
 
 ## 8. Compact milestone-specific prompts

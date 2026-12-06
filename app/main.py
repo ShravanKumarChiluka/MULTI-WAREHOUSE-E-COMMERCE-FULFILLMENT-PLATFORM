@@ -1,12 +1,13 @@
 import asyncio
 import logging
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import aio_pika
 from fastapi import Depends, FastAPI, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,6 +72,15 @@ async def observability_middleware(request: Request, call_next):
             },
         )
         correlation_id_ctx.reset(token)
+
+
+UI_HTML_PATH = Path(__file__).resolve().parent / "static" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/ui", include_in_schema=False)
+async def control_plane_ui() -> FileResponse:
+    return FileResponse(UI_HTML_PATH)
 
 
 @app.get("/health", tags=["system"])

@@ -25,7 +25,8 @@ curl http://localhost:8000/health
 curl http://localhost:8000/ready
 ```
 
-Open interactive API documentation:
+Open interactive interfaces:
+- **Control Plane Web UI:** `http://localhost:8000/` (or `http://localhost:8000/ui`)
 - **Swagger UI:** `http://localhost:8000/docs`
 - **OpenAPI JSON:** `http://localhost:8000/openapi.json`
 - **Prometheus Metrics:** `http://localhost:8000/metrics`
@@ -162,7 +163,7 @@ curl -s http://localhost:8000/metrics | grep http_requests_total
 | **Tenant Isolation** | Signed JWT claims (`organization_id`, `role`, `subject_type`) checked server-side on every query | Tenant IDs in request bodies/headers | Prevents cross-tenant spoofing and enforces strict per-organization filtering across routers and workers. |
 | **Event Delivery** | Transactional Outbox (`outbox_events`) + `SKIP LOCKED` publisher + durable RabbitMQ (`fulfillment.events`, retry TTL queue, DLQ) + manual ack after DB commit | Dual-writing directly to RabbitMQ in HTTP handlers, or Kafka | Guarantees zero lost or ghost events on DB rollback and keeps worker crashes/redeliveries idempotent via `processed_events`. |
 | **External Providers** | Deterministic simulated payment/shipping providers called strictly outside open DB transactions + HMAC-SHA256 webhooks with deduplication | Paid external Stripe/Shippo accounts & holding DB locks during network calls | Satisfies zero-cost/offline reproducibility while preventing DB connection pool exhaustion. |
-| **Frontend / Infra** | Swagger UI (`/docs`), FastAPI CLI/worker scripts, Docker Compose | React SPA dashboard, Kubernetes, Terraform, OTel collector | Prioritizes correctness, concurrency safety, crash recovery, and single-command local reproducibility within milestone scope. |
+| **Frontend / Infra** | Minimal static HTML/JS Control Plane UI served by FastAPI (`/` & `/ui`), Swagger UI (`/docs`), Docker Compose | Separate React SPA build container, Kubernetes, Terraform, OTel collector | Zero-build single-command local startup with full interactive auth, order creation/replay, fulfillment actions, inventory adjustments, and event inspection. |
 
 ---
 
@@ -173,7 +174,7 @@ curl -s http://localhost:8000/metrics | grep http_requests_total
 > Stop the standalone `worker` container before running `pytest` so its background outbox poller does not consume `pending` test fixtures concurrently.
 
 ```bash
-# Run full 25-test suite (live Postgres, Redis, RabbitMQ)
+# Run full 26-test suite (live Postgres, Redis, RabbitMQ)
 docker compose stop worker
 docker compose run --rm --no-deps -T -v "$(pwd)/tests:/app/tests" -v "$(pwd)/pytest.ini:/app/pytest.ini" api pytest -v
 docker compose start worker
@@ -187,8 +188,8 @@ docker compose run --rm --no-deps -T -v "$(pwd)/locustfile.py:/app/locustfile.py
   locust -f /app/locustfile.py --headless -u 20 -r 5 -t 20s --host http://api:8000 --only-summary
 ```
 
-### Measured Results (M7 Verification)
-- **Pytest Suite:** `25 passed in 37.11s` across M1–M7 (auth/RBAC + tenant isolation across all 4 roles, 20-way concurrent stock reservation without oversell, 10-way concurrent idempotent order ingestion + split allocation + state machine, RabbitMQ outbox + TTL retry + DLQ + failed-job replay, crash-after-commit-before-ack and crash-before-commit recovery, `/health` + `/ready` + `/metrics` + JSON logs + repeatable seeding).
+### Measured Results (M7–M8 Verification)
+- **Pytest Suite:** `26 passed in 33.19s` across M1–M8 (auth/RBAC + tenant isolation across all 4 roles, 20-way concurrent stock reservation without oversell, 10-way concurrent idempotent order ingestion + split allocation + state machine, RabbitMQ outbox + TTL retry + DLQ + failed-job replay, crash-after-commit-before-ack and crash-before-commit recovery, `/health` + `/ready` + `/metrics` + JSON logs + repeatable seeding + static Control Plane UI routes `/` & `/ui`).
 - **Repeatable Seeding:** Two consecutive `python -m app.seed` runs returned identical totals (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`).
 - **Locust Load Test (Measured):**
   - **Hardware / Config:** `AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx` (4 cores / 8 logical processors), `5.92 GB RAM`, Windows Docker Desktop, single Uvicorn `api` worker, `20` concurrent users spawned at `5/s` for `20s` against `http://api:8000`.
@@ -204,5 +205,5 @@ Use this sequence when recording the submission walkthrough video:
 2. **Observability & Swagger (1:30–2:30):** Open `http://localhost:8000/docs`, probe `/health`, `/ready`, `/metrics`, and show `X-Correlation-ID` inside structured JSON `docker compose logs api worker`.
 3. **Auth & Tenant Isolation (2:30–4:00):** Login as `admin@rockfort-alpha.example.com`, inspect `/auth/me`, demonstrate `403` when accessing `rockfort-beta` resources, and show `manager@rockfort-alpha.example.com` blocked from `/auth/admin-check`.
 4. **Idempotent Split Allocation & Events (4:00–6:00):** Submit `POST /orders` with `Idempotency-Key` + `X-Correlation-ID`, replay exact payload (`200`), send conflicting payload (`409`), verify warehouse split allocation and RabbitMQ/worker `outbox_events` + `processed_events`.
-5. **Payment, Shipping, Webhooks & Recovery Tests (6:00–8:30):** Execute `/fulfillment/orders/{id}/pay`, `/ship`, failure compensation (`PAY_FAIL` releases stock), HMAC-signed `/webhooks/payment`, and run `pytest -v` showing all `25` tests passing including crash recovery.
+5. **Payment, Shipping, Webhooks & Recovery Tests (6:00–8:30):** Execute `/fulfillment/orders/{id}/pay`, `/ship`, failure compensation (`PAY_FAIL` releases stock), HMAC-signed `/webhooks/payment`, and run `pytest -v` showing all `26` tests passing including crash recovery.
 6. **Upload & Verify Access (Final Check):** Upload the 5–10 minute video to Google Drive, set sharing to **Anyone with the link → Viewer**, open the link in an incognito browser tab to confirm playback without login prompts, and confirm GitHub repository visibility is **Public**.

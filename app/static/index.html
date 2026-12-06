@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rockfort Fulfillment Control Plane</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #0b1220;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      font-size: 14px;
+    }
+    header {
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+    .brand span { color: var(--accent); }
+    .top-links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      text-decoration: none;
+    }
+    .pill.ok { border-color: rgba(34,197,94,0.4); color: #86efac; }
+    .pill.err { border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    .pill.warn { border-color: rgba(245,158,11,0.4); color: #fcd34d; }
+    main { max-width: 1400px; margin: 0 auto; padding: 18px 20px 36px; display: grid; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 1px solid var(--border); padding-bottom: 8px;
+    }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 120px; }
+    label { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }
+    input, select {
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 7px 9px; font-size: 13px; width: 100%;
+    }
+    input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+    button {
+      background: var(--accent); color: #082f49; border: none; border-radius: 6px;
+      padding: 7px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: #334155; color: var(--text); }
+    button.secondary:hover { background: #475569; }
+    button.danger { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    button.danger:hover { background: rgba(239,68,68,0.35); }
+    button.small { padding: 4px 8px; font-size: 11.5px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+    .tab-btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    .table-wrap { overflow: auto; max-height: 300px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 7px 9px; text-align: left; border-bottom: 1px solid #1e293b; vertical-align: top; }
+    th { position: sticky; top: 0; background: #131c2e; color: var(--muted); font-size: 11px; text-transform: uppercase; z-index: 5; }
+    tr:hover td { background: rgba(56, 189, 248, 0.05); }
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      background: #334155; color: var(--text);
+    }
+    .badge.allocated, .badge.paid, .badge.shipped, .badge.delivered, .badge.published, .badge.succeeded, .badge.dispatched {
+      background: rgba(34,197,94,0.18); color: #86efac;
+    }
+    .badge.payment_failed, .badge.shipping_failed, .badge.cancelled, .badge.failed, .badge.dlq {
+      background: rgba(239,68,68,0.2); color: #fca5a5;
+    }
+    .badge.payment_pending, .badge.pending { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .muted { color: var(--muted); font-size: 12px; }
+    pre.log-box {
+      margin: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px; max-height: 220px; overflow: auto; font-size: 12px; color: #cbd5e1;
+      white-space: pre-wrap; word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Rockfort <span>Fulfillment Control Plane</span></div>
+    <div class="top-links">
+      <span id="health-pill" class="pill warn">Checking readiness...</span>
+      <span id="principal-pill" class="pill">Not signed in</span>
+      <button class="secondary small" onclick="refreshReadiness()">Check /ready</button>
+      <a class="pill" href="/docs" target="_blank" rel="noopener">Swagger UI</a>
+      <a class="pill" href="/metrics" target="_blank" rel="noopener">/metrics</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="grid-2">
+      <!-- Auth Panel -->
+      <section class="card">
+        <div class="card-head">
+          <h2>1. Tenant Authentication</h2>
+          <div class="row">
+            <button class="secondary small" onclick="fillPreset('admin@rockfort-alpha.example.com')">Alpha Admin</button>
+            <button class="secondary small" onclick="fillPreset('manager@rockfort-alpha.example.com')">Alpha Manager</button>
+            <button class="secondary small" onclick="fillPreset('admin@rockfort-beta.example.com')">Beta Admin</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="login-email">Email</label>
+            <input id="login-email" type="email" value="admin@rockfort-alpha.example.com" />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" type="password" value="RockfortDemoPassword123!" />
+          </div>
+          <button onclick="loginUser()">Sign In</button>
+          <button class="secondary" onclick="refreshAll()" id="btn-refresh-all" disabled>Refresh Data</button>
+          <button class="danger" onclick="logoutUser()" id="btn-logout" style="display:none;">Sign Out</button>
+        </div>
+        <div class="muted" id="auth-note">Sign in with any seeded tenant account (password: <code>RockfortDemoPassword123!</code>) to load warehouses, products, inventory, orders, and events.</div>
+      </section>
+
+      <!-- Order Creation Panel -->
+      <section class="card">
+        <div class="card-head">
+          <h2>2. Create / Replay Order (Idempotent)</h2>
+          <div class="row">
+            <button class="secondary small" onclick="regenOrderKeys()">New Keys</button>
+            <button class="secondary small" onclick="testPayloadConflict()" title="Reuse Idempotency-Key with modified qty to observe 409 Conflict">Test 409 Conflict</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex: 1.5;">
+            <label for="order-product">Product (SKU)</label>
+            <select id="order-product"><option value="">Sign in to load products...</option></select>
+          </div>
+          <div class="field" style="max-width: 90px;">
+            <label for="order-qty">Qty</label>
+            <input id="order-qty" type="number" min="1" value="2" />
+          </div>
+          <div class="field">
+            <label for="order-region">Region</label>
+            <select id="order-region">
+              <option value="US-EAST">US-EAST</option>
+              <option value="US-WEST">US-WEST</option>
+              <option value="EU-WEST">EU-WEST</option>
+              <option value="IN-SOUTH">IN-SOUTH</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="order-idem">Idempotency-Key</label>
+            <input id="order-idem" type="text" />
+          </div>
+          <div class="field">
+            <label for="order-corr">X-Correlation-ID</label>
+            <input id="order-corr" type="text" />
+          </div>
+          <div class="field">
+            <label for="order-ref">External Ref (optional / PAY_FAIL / SHIP_FAIL)</label>
+            <input id="order-ref" type="text" placeholder="UI-ORDER-001" />
+          </div>
+          <button onclick="submitOrder()" id="btn-create-order" disabled>Submit Order</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Orders & Fulfillment Actions -->
+    <section class="card">
+      <div class="card-head">
+        <h2>3. Orders, Split Allocations &amp; Fulfillment</h2>
+        <div class="row">
+          <select id="order-status-filter" onchange="loadOrders()" style="width:auto;">
+            <option value="">All statuses</option>
+            <option value="allocated">allocated</option>
+            <option value="payment_pending">payment_pending</option>
+            <option value="paid">paid</option>
+            <option value="shipped">shipped</option>
+            <option value="delivered">delivered</option>
+            <option value="payment_failed">payment_failed</option>
+            <option value="cancelled">cancelled</option>
+          </select>
+          <button class="secondary small" onclick="expireStaleReservations()">Run Reservation Expiry</button>
+          <button class="secondary small" onclick="loadOrders()">Reload Orders</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Order #</th>
+              <th>Region</th>
+              <th>Status</th>
+              <th>Allocations (WH -&gt; Qty)</th>
+              <th>Ext Ref / Key</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody">
+            <tr><td colspan="7" class="muted">No orders loaded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <!-- Warehouses & Inventory -->
+      <section class="card">
+        <div class="card-head">
+          <h2>4. Warehouses, Catalog &amp; Inventory</h2>
+          <div class="tabs">
+            <button class="tab-btn small active" onclick="switchCatalogTab('inventory', this)">Inventory</button>
+            <button class="tab-btn small" onclick="switchCatalogTab('warehouses', this)">Warehouses</button>
+            <button class="tab-btn small" onclick="switchCatalogTab('products', this)">Products</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="max-width: 110px;">
+            <label for="adj-wh">Warehouse ID</label>
+            <input id="adj-wh" type="number" min="1" placeholder="1" />
+          </div>
+          <div class="field" style="max-width: 110px;">
+            <label for="adj-prod">Product ID</label>
+            <input id="adj-prod" type="number" min="1" placeholder="1" />
+          </div>
+          <div class="field" style="max-width: 110px;">
+            <label for="adj-delta">Qty Delta</label>
+            <input id="adj-delta" type="number" value="25" />
+          </div>
+          <div class="field">
+            <label for="adj-reason">Reason</label>
+            <input id="adj-reason" type="text" value="ui_restock" />
+          </div>
+          <button class="secondary" onclick="adjustInventory()" id="btn-adjust-inv" disabled>Adjust Stock</button>
+        </div>
+        <div class="table-wrap" id="catalog-table-wrap">
+          <table>
+            <thead id="catalog-thead"></thead>
+            <tbody id="catalog-tbody"><tr><td class="muted">Sign in to inspect inventory.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Outbox, Processed & Failed Jobs -->
+      <section class="card">
+        <div class="card-head">
+          <h2>5. Event Outbox, Worker Processing &amp; Replay</h2>
+          <div class="tabs">
+            <button class="tab-btn small active" onclick="switchEventTab('outbox', this)">Outbox</button>
+            <button class="tab-btn small" onclick="switchEventTab('processed', this)">Processed</button>
+            <button class="tab-btn small" onclick="switchEventTab('failed', this)">Failed Jobs</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="events-thead"></thead>
+            <tbody id="events-tbody"><tr><td class="muted">Sign in to inspect event flow.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Live API Log -->
+    <section class="card">
+      <div class="card-head">
+        <h2>API Activity &amp; Correlation Trace</h2>
+        <button class="secondary small" onclick="document.getElementById('activity-log').textContent=''">Clear</button>
+      </div>
+      <pre class="log-box" id="activity-log">Ready.</pre>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      token: localStorage.getItem("rockfort_jwt") || "",
+      principal: null,
+      warehouses: [],
+      products: [],
+      inventory: [],
+      orders: [],
+      outbox: [],
+      processed: [],
+      failedJobs: [],
+      catalogTab: "inventory",
+      eventTab: "outbox",
+    };
+
+    function randomId(prefix) {
+      const hex = Math.random().toString(16).slice(2, 10);
+      return `${prefix}-${hex}`;
+    }
+
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, ch => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+      ));
+    }
+
+    function regenOrderKeys() {
+      document.getElementById("order-idem").value = randomId("ui-idem");
+      document.getElementById("order-corr").value = randomId("ui-corr");
+    }
+
+    function fillPreset(email) {
+      document.getElementById("login-email").value = email;
+      document.getElementById("login-password").value = "RockfortDemoPassword123!";
+      loginUser();
+    }
+
+    function logTrace(label, status, corrId, payload) {
+      const box = document.getElementById("activity-log");
+      const time = new Date().toISOString().split("T")[1].slice(0, 8);
+      const preview = typeof payload === "string" ? payload : JSON.stringify(payload);
+      const line = `[${time}] ${label} -> HTTP ${status}${corrId ? ` | X-Correlation-ID=${corrId}` : ""}\n${preview.slice(0, 800)}\n\n`;
+      box.textContent = (line + box.textContent).slice(0, 8000);
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+      if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      if (!headers["X-Correlation-ID"]) headers["X-Correlation-ID"] = randomId("ui");
+
+      const resp = await fetch(path, { ...options, headers });
+      const corrId = resp.headers.get("X-Correlation-ID") || headers["X-Correlation-ID"];
+      const ct = resp.headers.get("content-type") || "";
+      const data = ct.includes("application/json") ? await resp.json() : await resp.text();
+      logTrace(`${options.method || "GET"} ${path}`, resp.status, corrId, data);
+      if (!resp.ok) {
+        const msg = typeof data === "object" && data.detail ? JSON.stringify(data.detail) : String(data);
+        throw new Error(`HTTP ${resp.status}: ${msg}`);
+      }
+      return { status: resp.status, data, corrId };
+    }
+
+    async function refreshReadiness() {
+      const pill = document.getElementById("health-pill");
+      try {
+        const resp = await fetch("/ready");
+        const data = await resp.json();
+        const checks = data.checks || {};
+        pill.textContent = `Ready (pg:${checks.postgres} redis:${checks.redis} rmq:${checks.rabbitmq})`;
+        pill.className = `pill ${resp.ok ? "ok" : "err"}`;
+      } catch (err) {
+        pill.textContent = `Offline (${err.message})`;
+        pill.className = "pill err";
+      }
+    }
+
+    async function loginUser() {
+      const email = document.getElementById("login-email").value.trim();
+      const password = document.getElementById("login-password").value;
+      try {
+        const { data } = await apiFetch("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        state.token = data.access_token;
+        localStorage.setItem("rockfort_jwt", state.token);
+        await loadPrincipalAndData();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    function logoutUser() {
+      state.token = "";
+      state.principal = null;
+      localStorage.removeItem("rockfort_jwt");
+      updateAuthUI();
+    }
+
+    function updateAuthUI() {
+      const signedIn = Boolean(state.token && state.principal);
+      const pill = document.getElementById("principal-pill");
+      document.getElementById("btn-refresh-all").disabled = !signedIn;
+      document.getElementById("btn-create-order").disabled = !signedIn;
+      document.getElementById("btn-adjust-inv").disabled = !signedIn;
+      document.getElementById("btn-logout").style.display = signedIn ? "inline-block" : "none";
+
+      if (signedIn) {
+        pill.textContent = `${state.principal.email} (${state.principal.role}, org=${state.principal.organization_id})`;
+        pill.className = "pill ok";
+      } else {
+        pill.textContent = "Not signed in";
+        pill.className = "pill";
+      }
+    }
+
+    async function loadPrincipalAndData() {
+      if (!state.token) {
+        updateAuthUI();
+        return;
+      }
+      try {
+        const { data } = await apiFetch("/auth/me");
+        state.principal = data;
+        updateAuthUI();
+        if (state.principal.organization_id === null) {
+          document.getElementById("auth-note").textContent = "Signed in as platform super_admin (no org scope). Switch to an organization admin/manager preset to manage tenant orders.";
+          return;
+        }
+        await refreshAll();
+      } catch (err) {
+        logoutUser();
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadWarehouses(), loadProducts(), loadInventory(), loadOrders(), loadEvents()]);
+    }
+
+    async function loadWarehouses() {
+      const { data } = await apiFetch("/warehouses");
+      state.warehouses = data;
+      renderCatalogTable();
+    }
+
+    async function loadProducts() {
+      const { data } = await apiFetch("/products");
+      state.products = data;
+      const sel = document.getElementById("order-product");
+      sel.innerHTML = data.map(p => `<option value="${esc(p.id)}">#${esc(p.id)} ${esc(p.sku)} — ${esc(p.name)}</option>`).join("");
+      renderCatalogTable();
+    }
+
+    async function loadInventory() {
+      const { data } = await apiFetch("/inventory");
+      state.inventory = data;
+      renderCatalogTable();
+    }
+
+    async function loadOrders() {
+      const status = document.getElementById("order-status-filter").value;
+      const q = status ? `?status=${encodeURIComponent(status)}` : "";
+      const { data } = await apiFetch(`/orders${q}`);
+      state.orders = data;
+      renderOrdersTable();
+    }
+
+    async function loadEvents() {
+      const [ob, pr, fj] = await Promise.all([
+        apiFetch("/events/outbox?limit=25"),
+        apiFetch("/events/processed?limit=25"),
+        apiFetch("/events/failed-jobs?limit=25"),
+      ]);
+      state.outbox = ob.data;
+      state.processed = pr.data;
+      state.failedJobs = fj.data;
+      renderEventsTable();
+    }
+
+    async function submitOrder(overrideQty = null) {
+      const productId = Number(document.getElementById("order-product").value);
+      const qty = overrideQty !== null ? overrideQty : Number(document.getElementById("order-qty").value);
+      const region = document.getElementById("order-region").value;
+      const idemKey = document.getElementById("order-idem").value.trim();
+      const corrId = document.getElementById("order-corr").value.trim();
+      const extRef = document.getElementById("order-ref").value.trim() || null;
+
+      if (!productId || !idemKey) {
+        alert("Select a product and provide Idempotency-Key.");
+        return;
+      }
+      try {
+        await apiFetch("/orders", {
+          method: "POST",
+          headers: { "Idempotency-Key": idemKey, "X-Correlation-ID": corrId || randomId("ui-corr") },
+          body: JSON.stringify({
+            delivery_region: region,
+            external_reference: extRef,
+            items: [{ product_id: productId, quantity: qty }],
+          }),
+        });
+        await Promise.all([loadOrders(), loadInventory(), loadEvents()]);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    function testPayloadConflict() {
+      const currentQty = Number(document.getElementById("order-qty").value) || 1;
+      submitOrder(currentQty + 1);
+    }
+
+    async function payOrder(orderId) {
+      try {
+        await apiFetch(`/fulfillment/orders/${orderId}/pay`, { method: "POST", body: "{}" });
+        await Promise.all([loadOrders(), loadInventory(), loadEvents()]);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function shipOrder(orderId) {
+      try {
+        await apiFetch(`/fulfillment/orders/${orderId}/ship`, { method: "POST", body: "{}" });
+        await Promise.all([loadOrders(), loadEvents()]);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function cancelOrder(orderId) {
+      try {
+        await apiFetch(`/orders/${orderId}/transition`, {
+          method: "POST",
+          body: JSON.stringify({ to_status: "cancelled", reason: "Cancelled via Web UI" }),
+        });
+        await Promise.all([loadOrders(), loadInventory(), loadEvents()]);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function expireStaleReservations() {
+      try {
+        await apiFetch("/fulfillment/reservations/expire", { method: "POST" });
+        await Promise.all([loadOrders(), loadInventory()]);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function adjustInventory() {
+      const warehouse_id = Number(document.getElementById("adj-wh").value);
+      const product_id = Number(document.getElementById("adj-prod").value);
+      const quantity_delta = Number(document.getElementById("adj-delta").value);
+      const reason = document.getElementById("adj-reason").value.trim() || "ui_adjust";
+      if (!warehouse_id || !product_id || !quantity_delta) {
+        alert("Enter warehouse ID, product ID, and non-zero delta.");
+        return;
+      }
+      try {
+        await apiFetch("/inventory/adjust", {
+          method: "POST",
+          body: JSON.stringify({ warehouse_id, product_id, quantity_delta, reason }),
+        });
+        await loadInventory();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function replayJob(jobId) {
+      try {
+        await apiFetch(`/events/failed-jobs/${jobId}/replay`, { method: "POST" });
+        await loadEvents();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    function renderOrdersTable() {
+      const tbody = document.getElementById("orders-tbody");
+      const rows = state.orders.slice(0, 30);
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="muted">No matching orders.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(o => {
+        const allocText = (o.allocations || []).map(a => `WH#${esc(a.warehouse_id)} (P#${esc(a.product_id)}): ${esc(a.quantity)}`).join("<br/>") || "-";
+        const canPay = ["allocated", "payment_pending", "payment_failed"].includes(o.status);
+        const canShip = ["paid", "shipping_failed"].includes(o.status);
+        const canCancel = !["shipped", "delivered", "cancelled"].includes(o.status);
+        return `
+          <tr>
+            <td>${esc(o.id)}</td>
+            <td><strong>${esc(o.order_number)}</strong></td>
+            <td>${esc(o.delivery_region)}</td>
+            <td><span class="badge ${esc(o.status)}">${esc(o.status)}</span></td>
+            <td>${allocText}</td>
+            <td class="muted">${esc(o.external_reference || "-")}<br/><code>${esc(o.idempotency_key || "-")}</code></td>
+            <td>
+              <div class="row" style="gap:4px;">
+                <button class="small" onclick="payOrder(${Number(o.id)})" ${canPay ? "" : "disabled"}>Pay</button>
+                <button class="small" onclick="shipOrder(${Number(o.id)})" ${canShip ? "" : "disabled"}>Ship</button>
+                <button class="danger small" onclick="cancelOrder(${Number(o.id)})" ${canCancel ? "" : "disabled"}>Cancel</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function switchCatalogTab(tab, btn) {
+      state.catalogTab = tab;
+      btn.parentElement.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderCatalogTable();
+    }
+
+    function renderCatalogTable() {
+      const thead = document.getElementById("catalog-thead");
+      const tbody = document.getElementById("catalog-tbody");
+      if (state.catalogTab === "warehouses") {
+        thead.innerHTML = "<tr><th>ID</th><th>Code</th><th>Name</th><th>Priority</th><th>Regions</th></tr>";
+        tbody.innerHTML = state.warehouses.map(w => `
+          <tr><td>${esc(w.id)}</td><td><code>${esc(w.code)}</code></td><td>${esc(w.name)}</td><td>${esc(w.priority)}</td><td>${esc((w.delivery_regions || []).join(", "))}</td></tr>
+        `).join("") || '<tr><td colspan="5" class="muted">No warehouses.</td></tr>';
+      } else if (state.catalogTab === "products") {
+        thead.innerHTML = "<tr><th>ID</th><th>SKU</th><th>Name</th><th>Active</th></tr>";
+        tbody.innerHTML = state.products.slice(0, 50).map(p => `
+          <tr><td>${esc(p.id)}</td><td><code>${esc(p.sku)}</code></td><td>${esc(p.name)}</td><td>${p.is_active ? "yes" : "no"}</td></tr>
+        `).join("") || '<tr><td colspan="4" class="muted">No products.</td></tr>';
+      } else {
+        thead.innerHTML = "<tr><th>WH ID</th><th>Product ID</th><th>On Hand</th><th>Reserved</th><th>Available</th></tr>";
+        tbody.innerHTML = state.inventory.slice(0, 50).map(i => `
+          <tr><td>${esc(i.warehouse_id)}</td><td>${esc(i.product_id)}</td><td>${esc(i.on_hand)}</td><td>${esc(i.reserved)}</td><td><strong>${esc(i.available)}</strong></td></tr>
+        `).join("") || '<tr><td colspan="5" class="muted">No inventory rows.</td></tr>';
+      }
+    }
+
+    function switchEventTab(tab, btn) {
+      state.eventTab = tab;
+      btn.parentElement.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderEventsTable();
+    }
+
+    function renderEventsTable() {
+      const thead = document.getElementById("events-thead");
+      const tbody = document.getElementById("events-tbody");
+      if (state.eventTab === "processed") {
+        thead.innerHTML = "<tr><th>ID</th><th>Event Type</th><th>Correlation ID</th><th>Consumer</th></tr>";
+        tbody.innerHTML = state.processed.map(e => `
+          <tr><td>${esc(e.id)}</td><td><code>${esc(e.event_type)}</code></td><td><code>${esc(e.correlation_id)}</code></td><td>${esc(e.consumer_name)}</td></tr>
+        `).join("") || '<tr><td colspan="4" class="muted">No processed events yet.</td></tr>';
+      } else if (state.eventTab === "failed") {
+        thead.innerHTML = "<tr><th>ID</th><th>Event Type</th><th>Attempts</th><th>Status</th><th>Action</th></tr>";
+        tbody.innerHTML = state.failedJobs.map(j => `
+          <tr>
+            <td>${esc(j.id)}</td>
+            <td><code>${esc(j.event_type)}</code><br/><span class="muted">${esc((j.error_message || "").slice(0, 80))}</span></td>
+            <td>${esc(j.attempts)}</td>
+            <td><span class="badge ${esc(j.status)}">${esc(j.status)}</span></td>
+            <td><button class="small" onclick="replayJob(${Number(j.id)})">Replay</button></td>
+          </tr>
+        `).join("") || '<tr><td colspan="5" class="muted">No failed jobs.</td></tr>';
+      } else {
+        thead.innerHTML = "<tr><th>ID</th><th>Event Type</th><th>Status</th><th>Correlation ID</th></tr>";
+        tbody.innerHTML = state.outbox.map(e => `
+          <tr><td>${esc(e.id)}</td><td><code>${esc(e.event_type)}</code></td><td><span class="badge ${esc(e.status)}">${esc(e.status)}</span></td><td><code>${esc(e.correlation_id)}</code></td></tr>
+        `).join("") || '<tr><td colspan="4" class="muted">No outbox events yet.</td></tr>';
+      }
+    }
+
+    regenOrderKeys();
+    refreshReadiness();
+    loadPrincipalAndData();
+  </script>
+</body>
+</html>
