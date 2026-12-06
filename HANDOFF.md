@@ -11,12 +11,12 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M7 — Seed data, tests and observability
-- **Current task:** M7 implementation, repeatable seed verification, full 25-test suite, observability probes, and Locust load test complete; ready to begin M8
-- **Current owner:** Antigravity
+- **Current milestone:** M8 — Submission
+- **Current task:** Submission README, Mermaid architecture/event diagrams, Compose healthcheck/clean-start demo verification, secrets check, public GitHub check, and recording checklist complete; awaiting user 5–10 min screen recording, Google Drive upload/link check, and final submission
+- **Current owner:** Antigravity -> User (for manual video recording & Drive submission)
 - **Last updated:** 2026-12-06
-- **Last verified commit:** 23a9327 (M7 implementation commit follows)
-- **Known blockers:** None.
+- **Last verified commit:** db4fd77 (M8 documentation/Compose verification commit follows)
+- **Known blockers:** Manual 5–10 minute screen recording, Google Drive upload (`Anyone with link -> Viewer`), and final submission verification require user action outside agent tooling.
 
 ## 1. Mandatory instructions for every AI agent
 
@@ -178,20 +178,20 @@ Owner: Antigravity
 Acceptance: seed script is repeatable; critical tests pass; load test results are recorded honestly.
 
 ### M8 — Submission
-Status: NOT STARTED
-Owner: Unassigned
-- [ ] README with setup in fewer than 10 commands.
-- [ ] Architecture diagram and event flow.
-- [ ] `.env.example`; no real secrets committed.
-- [ ] Test credentials for local demo.
-- [ ] OpenAPI/Swagger and sample requests.
-- [ ] Decisions: chosen, skipped and why.
-- [ ] Docker Compose clean-start verification.
-- [ ] Meaningful Git commits.
+Status: IN PROGRESS
+Owner: Antigravity (Technical pack DONE) / User (Recording & Drive submission remaining)
+- [x] README with setup in fewer than 10 commands.
+- [x] Architecture diagram and event flow.
+- [x] `.env.example`; no real secrets committed.
+- [x] Test credentials for local demo.
+- [x] OpenAPI/Swagger and sample requests.
+- [x] Decisions: chosen, skipped and why.
+- [x] Docker Compose clean-start verification.
+- [x] Meaningful Git commits.
 - [ ] 5–10 minute screen recording.
 - [ ] Upload recording to Drive; verify Anyone with link / Viewer.
 - [ ] Verify public GitHub repository and final submission.
-Acceptance: a fresh clone can be started locally using README instructions; recording link opens without requesting access.
+Acceptance: a fresh clone can be started locally using README instructions (VERIFIED); recording link opens without requesting access (PENDING user recording & upload).
 
 ## 4. Current implementation state
 
@@ -204,6 +204,7 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - M5 outbox, RabbitMQ topology, and distributed `aio-pika` worker exist: `EventEnvelope` (`event_version=1`) + `X-Correlation-ID` propagation, transactional `outbox_events` emission, `SKIP LOCKED` outbox publisher, durable RabbitMQ exchanges/queues, separate `worker` container (`python -m app.worker`), `processed_events` idempotency, manual `ack` after DB commit, bounded TTL retry, `failed_jobs` + DLQ routing, and `/events/*` endpoints.
 - M6 payment, shipping, webhooks, expiry, replay, and crash recovery exist: deterministic simulated payment/shipping providers (`app/services/providers.py`) invoked strictly outside open DB transactions (`app/services/fulfillment.py`, `/fulfillment/orders/{id}/pay`, `/fulfillment/orders/{id}/ship`, `/fulfillment/orders/{id}/payment`, `/fulfillment/orders/{id}/shipment`), atomic compensation on payment/shipping failure, reservation TTL expiry (`expire_stale_reservations`, `/fulfillment/reservations/expire`, worker sweep loop), HMAC-SHA256 webhooks (`/webhooks/{provider}`) with unique `(provider, webhook_event_id)` duplicate protection and out-of-order state guards, manual failed-job replay (`/events/failed-jobs/{id}/replay` and `python -m app.replay`), and deterministic worker crash hooks (`SimulatedWorkerCrash`, `before_commit_hook`, `after_commit_hook`).
 - M7 seed data, observability, critical tests, and load test exist: `app/observability.py` (`JsonLogFormatter`, `correlation_id_ctx`, Prometheus `http_requests_total` and `http_request_duration_seconds`), API middleware echoing/generating `X-Correlation-ID`, `/ready` checking Postgres/Redis/RabbitMQ, `/metrics` exposing Prometheus metrics, `app/worker.py` structured JSON logging with correlation ID propagation, idempotent `app/seed.py` (`python -m app.seed` seeding 3 orgs, 10 warehouses, 100 products, 334 inventory rows, 1,050 orders, 1,575 order items, 702 payments, 348 shipments), `tests/test_m7_seed_observability.py`, and `locustfile.py`.
+- M8 submission pack exists in `README.md` and `docker-compose.yml`: `< 10` command quick start (`docker compose up --build -d --wait` using `api` `/ready` healthcheck + `python -m app.seed`), Mermaid system topology and sequence diagrams, demo credentials, Swagger/OpenAPI + copy-pasteable `curl` samples, architectural decisions/tradeoffs table, verified test + Locust measurements, and 5–10 minute screen recording checklist.
 
 ### Installed resources
 - Docker Engine 29.1.3.
@@ -213,28 +214,27 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - User `ubuntu` added to the `docker` group.
 
 ### Files created/changed
-- M7 changes: `requirements.txt`, `.env.example`, `app/core/config.py`, `app/observability.py`, `app/main.py`, `app/worker.py`, `app/seed.py`, `tests/test_m7_seed_observability.py`, `locustfile.py`, `HANDOFF.md`.
+- M8 changes: `README.md`, `docker-compose.yml`, `HANDOFF.md`.
 
 ### Commands actually run
-- `docker compose down -v; docker compose up --build -d` → rebuilt `api` and `worker` images with `locust==2.32.4` and `prometheus-client==0.21.1` and started all 5 services (`postgres`, `redis`, `rabbitmq`, `api`, `worker`).
-- `docker compose stop worker; docker compose exec -T api python -m compileall -q app; docker compose exec -T api alembic current; docker compose exec -T api python -m app.seed; docker compose exec -T api python -m app.seed` → confirmed `0006_payments_shipping_recovery (head)` and two consecutive seed runs produced identical counts (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`).
-- `docker compose run --rm --no-deps -T -v ...\tests:/app/tests -v ...\pytest.ini:/app/pytest.ini api sh -c "python -m compileall -q app tests && pytest -v"` → 25 passed in 37.11s.
-- `docker compose start worker`, `Invoke-WebRequest http://localhost:8000/ready -Headers @{'X-Correlation-ID'='live-probe-001'}`, `Invoke-WebRequest http://localhost:8000/metrics`, `docker compose logs --tail=10 api`, `docker compose logs --tail=10 worker` → verified HTTP 200 `/ready` (`{"status":"ready","checks":{"postgres":"ok","redis":"ok","rabbitmq":"ok"}}`), echoed `X-Correlation-ID: live-probe-001`, HTTP 200 `/metrics`, and structured JSON logs on both `api` and `worker`.
-- `docker compose run --rm --no-deps -T -v ...\locustfile.py:/app/locustfile.py api locust -f /app/locustfile.py --headless -u 20 -r 5 -t 20s --host http://api:8000 --only-summary` → 164 requests, 0 failures (0.00%), 8.75 req/s aggregated.
-- `docker compose down -v` → stopped and removed test containers and volumes cleanly.
+- `git ls-files; git check-ignore -v .env` → confirmed `.env` is ignored and untracked, zero secrets tracked.
+- `Invoke-RestMethod https://api.github.com/repos/ShravanKumarChiluka/MULTI-WAREHOUSE-E-COMMERCE-FULFILLMENT-PLATFORM` → confirmed repository `private: false`, `visibility: "public"`.
+- `docker compose down -v; docker compose up --build -d --wait; docker compose exec -T api python -m app.seed` → clean startup waited until `api` `/ready` passed and seeded cleanly (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`).
+- Clean-start HTTP critical demo against `http://127.0.0.1:8000` (`/health`, `/ready`, `/docs`, `/openapi.json`, `/metrics`, `/auth/login`, `/auth/client-token`, `/warehouses`, `/products`, `POST /orders` 201 -> replay 200 -> payload mismatch 409, `/fulfillment/orders/1051/pay`, `/fulfillment/orders/1051/ship`, `/events/outbox`, `/events/processed`) → passed (`M8_CLEAN_DEMO_PASSED order_id=1051 outbox_status=published processed_count=1`).
+- `docker compose down -v` → torn down cleanly.
 
 ### Test results
-- PASS — 25 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL, Redis, and RabbitMQ): M1 `/health` (1), M2 auth security unit tests (3), M3 inventory/concurrency (4), M4 order/allocation/idempotency/transition (5), M5 outbox/RabbitMQ/worker/retry/DLQ (4), M6 fulfillment/webhooks/expiry/replay/crash-recovery (5), and M7 observability endpoints + correlation IDs + JSON logs, live Postgres auth/RBAC + tenant isolation across all 4 roles, and repeatable seed idempotency + seeded logins (3).
-- PASS — Repeatable CLI seed (`python -m app.seed` x2): zero duplicates (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`).
-- PASS — Live observability probes (`/ready` 200, `/metrics` 200, `X-Correlation-ID` propagation, structured JSON logs on `api` and `worker`).
-- PASS — Headless Locust load test (Hardware: `AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx`, 4 cores / 8 logical processors, 5.92 GB RAM, Docker Desktop single `api` Uvicorn worker; Config: `20` users, `5/s` spawn rate, `20s`, `http://api:8000`): Aggregated `164` requests, `0` failures (`0.00%`), `8.75 req/s`, avg `1797 ms`, min `22 ms`, median `1200 ms`, max `7692 ms`, p95 `6200 ms`, p99 `7500 ms` (by endpoint: `POST /auth/login` 20 reqs med `5800 ms` under initial 20-user Argon2 spike; `GET /health` 18 reqs med `95 ms`; `GET /ready` 18 reqs med `1500 ms`; `GET /warehouses` 20 reqs med `1000 ms`; `GET /products` 47 reqs med `800 ms`; `GET /orders` 23 reqs med `1200 ms`; `POST /orders` 18 reqs med `2000 ms` / 0 fails).
-- PASS — No secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
+- PASS — Clean Docker Compose startup + `/ready` healthcheck + immediate `python -m app.seed`.
+- PASS — Live clean-start critical HTTP demo flow (`M8_CLEAN_DEMO_PASSED order_id=1051 outbox_status=published processed_count=1`), including Swagger `/docs` and `/openapi.json` returning HTTP 200.
+- PASS — Git tracked files audit & GitHub public visibility check (`visibility: "public"`, `.env` ignored).
+- PASS (from M7, unchanged app/test code) — `pytest -v` 25 passed in 37.11s; headless Locust 164 requests, 0 failures (0.00%).
+- PENDING (Manual) — 5–10 minute screen recording, Google Drive upload (`Anyone with link -> Viewer`), and final submission check.
 
 ### Known bugs/blockers
-- None.
+- Manual user items only: screen recording + Drive upload + final submission form.
 
 ### Next exact action
-1. Begin M8 — Submission pack (`README.md` with `< 10` command setup, Mermaid architecture diagram + event flow, `.env.example` check, demo credentials using `superadmin@rockfort.example.com` / `admin@rockfort-alpha.example.com` / `RockfortDemoPassword123!`, sample API requests, architectural decisions/tradeoffs, clean Docker Compose verification, public GitHub check, and screen recording checklist).
+1. User: follow the **5–10 Minute Demo & Screen Recording Checklist** in `README.md`, upload the video to Google Drive (`Anyone with the link -> Viewer`), verify playback in an incognito tab, check the remaining M8 boxes in `HANDOFF.md`, and complete final submission.
 
 ## 5. Compact agent prompts
 
@@ -387,9 +387,23 @@ Append a new entry below every time a task or milestone changes.
 - Commands run: `docker compose down -v; docker compose up --build -d`, `docker compose stop worker; docker compose exec -T api python -m compileall -q app; docker compose exec -T api alembic current; docker compose exec -T api python -m app.seed; docker compose exec -T api python -m app.seed`, `docker compose run --rm --no-deps -T ... api sh -c "python -m compileall -q app tests && pytest -v"`, `docker compose start worker` + `/ready` + `/metrics` + `docker compose logs api worker`, `docker compose run --rm --no-deps -T ... api locust -f /app/locustfile.py --headless -u 20 -r 5 -t 20s --host http://api:8000 --only-summary`, `docker compose down -v`.
 - Tests run and actual results: `pytest -v` passed 25/25 in 37.11s against live PostgreSQL, Redis, and RabbitMQ; two consecutive CLI seed runs produced identical counts (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`); live `/ready` and `/metrics` returned 200 with JSON logs and `X-Correlation-ID`; headless Locust (20 users, 5/s spawn, 20s on AMD Ryzen 5 3500U 4C/8T, 5.92 GB RAM) executed 164 requests with 0 failures (0.00%) at 8.75 req/s aggregated (median 1200 ms, p95 6200 ms).
 - Acceptance criteria: M7 PASS.
-- Commit: See latest Git commit.
+- Commit: `db4fd77`.
 - Known issues: None.
 - Next exact action: Begin M8 — Submission.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
+### [2026-12-06 10:37 IST] — Antigravity — M8 submission pack and clean-start verification
+- Status: IN PROGRESS
+- Scope: M8 technical submission pack (`README.md`, Mermaid diagrams, demo credentials, OpenAPI/sample commands, architectural decisions, Compose `--wait` healthcheck, secret audit, public GitHub check, clean-start demo verification, and recording checklist).
+- Files changed: `README.md`, `docker-compose.yml`, `HANDOFF.md`.
+- Implementation summary: Replaced stale `README.md` with a `< 10` command quick-start guide, demo credentials table, Mermaid topology + event sequence diagrams, Swagger/OpenAPI + copy-pasteable `curl` examples, architectural decisions/tradeoffs table, verified M7 pytest/seed/Locust summaries, and a timed 5–10 minute recording checklist. Added `/ready` healthcheck to `api` in `docker-compose.yml` so `docker compose up --build -d --wait` prevents `app.seed` from running before `alembic upgrade head` completes.
+- Commands run: `git ls-files; git check-ignore -v .env`, `Invoke-RestMethod https://api.github.com/repos/ShravanKumarChiluka/MULTI-WAREHOUSE-E-COMMERCE-FULFILLMENT-PLATFORM`, `docker compose down -v; docker compose up --build -d --wait; docker compose exec -T api python -m app.seed`, live HTTP M8 clean-start demo script against `http://127.0.0.1:8000`, `docker compose down -v`.
+- Tests run and actual results: Clean Compose startup + `app.seed` passed; live HTTP critical demo (`M8_CLEAN_DEMO_PASSED order_id=1051 outbox_status=published processed_count=1`) + Swagger `/docs` + `/openapi.json` returned 200; `.env` verified ignored/untracked; GitHub repo verified public.
+- Acceptance criteria: Fresh clone startup & demo criteria PASS; 5–10 minute screen recording, Drive upload (`Anyone with link -> Viewer`), and final submission remain PENDING manual user action.
+- Commit: See latest Git commit.
+- Known issues: None in repository code/docs.
+- Next exact action: User records 5–10 minute demo video using `README.md` checklist, uploads to Google Drive (`Anyone with link -> Viewer`), verifies link in incognito, and submits.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
@@ -407,6 +421,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-06 — Implemented and verified M5 (versioned event envelope, correlation ID, transactional outbox + publisher, durable RabbitMQ topology, separate `aio-pika` worker process, bounded TTL retry, DLQ + failed jobs, idempotent consumer, and live RabbitMQ/PostgreSQL tests); ready for M6.
 - 2026-12-06 — Implemented and verified M6 (deterministic fake payment/shipping providers, HMAC webhooks with duplicate/out-of-order protection, reservation expiry & failure compensation, manual failed-job replay, and RabbitMQ/PostgreSQL crash-recovery tests); ready for M7.
 - 2026-12-06 — Implemented and verified M7 (idempotent seed script for 3 orgs / 10 warehouses / 100 products / 1,050 orders, full 25-test suite including live auth/RBAC/isolation and crash recovery, structured JSON logs with `X-Correlation-ID`, `/health`, `/ready`, `/metrics`, and headless Locust load test with measured results); ready for M8.
+- 2026-12-06 — Completed M8 technical submission pack (`README.md`, Mermaid diagrams, `docker-compose.yml` `/ready` healthcheck, secret/public-repo audit, and clean-start Compose demo verification); awaiting manual screen recording, Google Drive upload, and final submission.
 
 
 ## 8. Compact milestone-specific prompts
