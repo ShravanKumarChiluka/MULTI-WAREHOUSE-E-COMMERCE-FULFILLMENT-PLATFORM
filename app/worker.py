@@ -18,6 +18,7 @@ from app.messaging.rabbitmq import (
     publish_persistent_message,
 )
 from app.models import FailedJob, FailedJobStatus, OrderStatus, ProcessedEvent
+from app.observability import configure_logging, correlation_id_ctx
 from app.schemas import EventEnvelope
 from app.services.fulfillment import expire_stale_reservations
 from app.services.orders import get_order_for_org, transition_order_status
@@ -140,6 +141,40 @@ async def process_incoming_message(
         )
         await message.ack()
         return
+
+    corr_token = correlation_id_ctx.set(envelope.correlation_id)
+    try:
+        return await _process_validated_envelope(
+            message,
+            envelope=envelope,
+            headers=headers,
+            attempt=attempt,
+            session_factory=session_factory,
+            topology=topology,
+            settings=settings,
+            handler=handler,
+            consumer_name=consumer_name,
+            before_commit_hook=before_commit_hook,
+            after_commit_hook=after_commit_hook,
+        )
+    finally:
+        correlation_id_ctx.reset(corr_token)
+
+
+async def _process_validated_envelope(
+    message: AbstractIncomingMessage,
+    *,
+    envelope: EventEnvelope,
+    headers: dict,
+    attempt: int,
+    session_factory: async_sessionmaker[AsyncSession],
+    topology: RabbitMQTopology,
+    settings: Settings,
+    handler: EventHandler,
+    consumer_name: str,
+    before_commit_hook: CrashHook | None,
+    after_commit_hook: CrashHook | None,
+) -> None:
 
     try:
         async with session_factory() as db:
@@ -306,5 +341,5 @@ async def run_worker() -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    configure_logging()
     asyncio.run(run_worker())

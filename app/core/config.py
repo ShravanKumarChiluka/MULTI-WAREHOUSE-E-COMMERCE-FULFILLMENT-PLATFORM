@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     rabbitmq_url: str = "amqp://fulfillment:fulfillment@rabbitmq:5672/"
+    redis_url: str = "redis://redis:6379/0"
     rabbitmq_exchange: str = "fulfillment.events"
     rabbitmq_queue: str = "fulfillment.worker.orders"
     rabbitmq_retry_queue: str = "fulfillment.worker.orders.retry"

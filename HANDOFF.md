@@ -11,11 +11,11 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M6 — Payment, shipping and crash recovery
-- **Current task:** M6 implementation and live PostgreSQL/RabbitMQ/Compose verification complete; ready to begin M7
+- **Current milestone:** M7 — Seed data, tests and observability
+- **Current task:** M7 implementation, repeatable seed verification, full 25-test suite, observability probes, and Locust load test complete; ready to begin M8
 - **Current owner:** Antigravity
 - **Last updated:** 2026-12-06
-- **Last verified commit:** 0bd54ae (M6 implementation commit follows)
+- **Last verified commit:** 23a9327 (M7 implementation commit follows)
 - **Known blockers:** None.
 
 ## 1. Mandatory instructions for every AI agent
@@ -164,17 +164,17 @@ Owner: Antigravity
 Acceptance: redelivery after crash does not reserve inventory twice; final stock and reservation rows are correct.
 
 ### M7 — Seed data, tests and observability
-Status: NOT STARTED
-Owner: Unassigned
-- [ ] Idempotent seed script: 3 organizations.
-- [ ] Seed 10 warehouses and 100 products.
-- [ ] Seed at least 1,000 orders and sufficient order items.
-- [ ] Seed inventory, payments and shipments.
-- [ ] Tests for auth, tenant isolation, duplicate requests and concurrency.
-- [ ] Tests for retries, replay and worker recovery.
-- [ ] Structured logs and correlation IDs.
-- [ ] `/health`, `/ready` and `/metrics`.
-- [ ] Locust script and measured results.
+Status: DONE
+Owner: Antigravity
+- [x] Idempotent seed script: 3 organizations.
+- [x] Seed 10 warehouses and 100 products.
+- [x] Seed at least 1,000 orders and sufficient order items.
+- [x] Seed inventory, payments and shipments.
+- [x] Tests for auth, tenant isolation, duplicate requests and concurrency.
+- [x] Tests for retries, replay and worker recovery.
+- [x] Structured logs and correlation IDs.
+- [x] `/health`, `/ready` and `/metrics`.
+- [x] Locust script and measured results.
 Acceptance: seed script is repeatable; critical tests pass; load test results are recorded honestly.
 
 ### M8 — Submission
@@ -203,6 +203,7 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - M4 models and endpoints exist for orders (`/orders`, `/orders/{id}`, `/orders/{id}/transition`), order items, split warehouse allocations (`order_allocations`), order status history (`order_status_history`), and idempotency records (`idempotency_records`) with SHA-256 request-hash conflict detection, `pg_advisory_xact_lock`, deterministic active-warehouse + delivery-region + `(priority, id)` split allocation, centralized order state machine, and atomic reservation release on cancellation/failure.
 - M5 outbox, RabbitMQ topology, and distributed `aio-pika` worker exist: `EventEnvelope` (`event_version=1`) + `X-Correlation-ID` propagation, transactional `outbox_events` emission, `SKIP LOCKED` outbox publisher, durable RabbitMQ exchanges/queues, separate `worker` container (`python -m app.worker`), `processed_events` idempotency, manual `ack` after DB commit, bounded TTL retry, `failed_jobs` + DLQ routing, and `/events/*` endpoints.
 - M6 payment, shipping, webhooks, expiry, replay, and crash recovery exist: deterministic simulated payment/shipping providers (`app/services/providers.py`) invoked strictly outside open DB transactions (`app/services/fulfillment.py`, `/fulfillment/orders/{id}/pay`, `/fulfillment/orders/{id}/ship`, `/fulfillment/orders/{id}/payment`, `/fulfillment/orders/{id}/shipment`), atomic compensation on payment/shipping failure, reservation TTL expiry (`expire_stale_reservations`, `/fulfillment/reservations/expire`, worker sweep loop), HMAC-SHA256 webhooks (`/webhooks/{provider}`) with unique `(provider, webhook_event_id)` duplicate protection and out-of-order state guards, manual failed-job replay (`/events/failed-jobs/{id}/replay` and `python -m app.replay`), and deterministic worker crash hooks (`SimulatedWorkerCrash`, `before_commit_hook`, `after_commit_hook`).
+- M7 seed data, observability, critical tests, and load test exist: `app/observability.py` (`JsonLogFormatter`, `correlation_id_ctx`, Prometheus `http_requests_total` and `http_request_duration_seconds`), API middleware echoing/generating `X-Correlation-ID`, `/ready` checking Postgres/Redis/RabbitMQ, `/metrics` exposing Prometheus metrics, `app/worker.py` structured JSON logging with correlation ID propagation, idempotent `app/seed.py` (`python -m app.seed` seeding 3 orgs, 10 warehouses, 100 products, 334 inventory rows, 1,050 orders, 1,575 order items, 702 payments, 348 shipments), `tests/test_m7_seed_observability.py`, and `locustfile.py`.
 
 ### Installed resources
 - Docker Engine 29.1.3.
@@ -212,27 +213,28 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - User `ubuntu` added to the `docker` group.
 
 ### Files created/changed
-- M6 changes: `.env.example`, `app/core/config.py`, `app/models.py`, `app/schemas.py`, `app/services/inventory.py`, `app/services/orders.py`, `app/services/providers.py`, `app/services/fulfillment.py`, `app/services/webhooks.py`, `app/services/replay.py`, `app/fulfillment.py`, `app/webhooks.py`, `app/events.py`, `app/replay.py`, `app/worker.py`, `app/main.py`, `alembic/versions/0006_payments_shipping_recovery.py`, `tests/test_m6_fulfillment_recovery.py`, `HANDOFF.md`.
+- M7 changes: `requirements.txt`, `.env.example`, `app/core/config.py`, `app/observability.py`, `app/main.py`, `app/worker.py`, `app/seed.py`, `tests/test_m7_seed_observability.py`, `locustfile.py`, `HANDOFF.md`.
 
 ### Commands actually run
-- `docker compose down -v; docker compose up --build -d` → rebuilt `api` and `worker` images and started all services cleanly.
-- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0006_payments_shipping_recovery (head)`.
-- Live M6 Compose HTTP smoke check (`POST /auth/register`, `/products`, `/warehouses`, `/inventory/adjust`, `/orders` with `PAY_DELAY`, `/fulfillment/orders/{id}/pay`, HMAC-signed `/webhooks/payment`, `/fulfillment/orders/{id}/ship`) → passed (`M6_LIVE_SMOKE_PASSED`).
-- `docker compose stop worker; docker compose run --rm --no-deps ... api pytest -v` → 22 passed in 25.57s.
+- `docker compose down -v; docker compose up --build -d` → rebuilt `api` and `worker` images with `locust==2.32.4` and `prometheus-client==0.21.1` and started all 5 services (`postgres`, `redis`, `rabbitmq`, `api`, `worker`).
+- `docker compose stop worker; docker compose exec -T api python -m compileall -q app; docker compose exec -T api alembic current; docker compose exec -T api python -m app.seed; docker compose exec -T api python -m app.seed` → confirmed `0006_payments_shipping_recovery (head)` and two consecutive seed runs produced identical counts (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`).
+- `docker compose run --rm --no-deps -T -v ...\tests:/app/tests -v ...\pytest.ini:/app/pytest.ini api sh -c "python -m compileall -q app tests && pytest -v"` → 25 passed in 37.11s.
+- `docker compose start worker`, `Invoke-WebRequest http://localhost:8000/ready -Headers @{'X-Correlation-ID'='live-probe-001'}`, `Invoke-WebRequest http://localhost:8000/metrics`, `docker compose logs --tail=10 api`, `docker compose logs --tail=10 worker` → verified HTTP 200 `/ready` (`{"status":"ready","checks":{"postgres":"ok","redis":"ok","rabbitmq":"ok"}}`), echoed `X-Correlation-ID: live-probe-001`, HTTP 200 `/metrics`, and structured JSON logs on both `api` and `worker`.
+- `docker compose run --rm --no-deps -T -v ...\locustfile.py:/app/locustfile.py api locust -f /app/locustfile.py --headless -u 20 -r 5 -t 20s --host http://api:8000 --only-summary` → 164 requests, 0 failures (0.00%), 8.75 req/s aggregated.
 - `docker compose down -v` → stopped and removed test containers and volumes cleanly.
 
 ### Test results
-- PASS — 22 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL + live RabbitMQ): 1 health test, 3 M2 auth/security unit tests, 4 M3 inventory/concurrency tests, 5 M4 order/allocation/idempotency/transition tests, 4 M5 outbox/RabbitMQ/worker tests, and 5 M6 tests covering route/HMAC verification, payment & shipping success/failure/delayed + compensation + duplicate/out-of-order webhooks, reservation expiry compensation, manual failed-job replay, crash-after-reservation-commit-before-ack redelivery idempotency, and crash-before-transaction-commit rollback + redelivery.
-- PASS — Python compilation (`python -m compileall -q app`).
-- PASS — Live Windows Compose PostgreSQL migration to `0006_payments_shipping_recovery (head)`.
-- PASS — Live Compose HTTP M6 smoke test (`M6_LIVE_SMOKE_PASSED`).
+- PASS — 25 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL, Redis, and RabbitMQ): M1 `/health` (1), M2 auth security unit tests (3), M3 inventory/concurrency (4), M4 order/allocation/idempotency/transition (5), M5 outbox/RabbitMQ/worker/retry/DLQ (4), M6 fulfillment/webhooks/expiry/replay/crash-recovery (5), and M7 observability endpoints + correlation IDs + JSON logs, live Postgres auth/RBAC + tenant isolation across all 4 roles, and repeatable seed idempotency + seeded logins (3).
+- PASS — Repeatable CLI seed (`python -m app.seed` x2): zero duplicates (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`).
+- PASS — Live observability probes (`/ready` 200, `/metrics` 200, `X-Correlation-ID` propagation, structured JSON logs on `api` and `worker`).
+- PASS — Headless Locust load test (Hardware: `AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx`, 4 cores / 8 logical processors, 5.92 GB RAM, Docker Desktop single `api` Uvicorn worker; Config: `20` users, `5/s` spawn rate, `20s`, `http://api:8000`): Aggregated `164` requests, `0` failures (`0.00%`), `8.75 req/s`, avg `1797 ms`, min `22 ms`, median `1200 ms`, max `7692 ms`, p95 `6200 ms`, p99 `7500 ms` (by endpoint: `POST /auth/login` 20 reqs med `5800 ms` under initial 20-user Argon2 spike; `GET /health` 18 reqs med `95 ms`; `GET /ready` 18 reqs med `1500 ms`; `GET /warehouses` 20 reqs med `1000 ms`; `GET /products` 47 reqs med `800 ms`; `GET /orders` 23 reqs med `1200 ms`; `POST /orders` 18 reqs med `2000 ms` / 0 fails).
 - PASS — No secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
 
 ### Known bugs/blockers
 - None.
 
 ### Next exact action
-1. Begin M7 — Seed data, tests and observability (repeatable deterministic seed script for 3 organizations, 10 warehouses, 100 products, >=1,000 orders + items + inventory + payments + shipments; critical integration/concurrency/recovery tests; structured logs + correlation IDs; `/health`, `/ready`, and `/metrics`; Locust load test script and actual recorded measurements).
+1. Begin M8 — Submission pack (`README.md` with `< 10` command setup, Mermaid architecture diagram + event flow, `.env.example` check, demo credentials using `superadmin@rockfort.example.com` / `admin@rockfort-alpha.example.com` / `RockfortDemoPassword123!`, sample API requests, architectural decisions/tradeoffs, clean Docker Compose verification, public GitHub check, and screen recording checklist).
 
 ## 5. Compact agent prompts
 
@@ -371,9 +373,23 @@ Append a new entry below every time a task or milestone changes.
 - Commands run: `docker compose down -v; docker compose up --build -d`, `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"`, live HTTP M6 smoke check, `docker compose stop worker; docker compose run --rm --no-deps ... api pytest -v`, `docker compose down -v`.
 - Tests run and actual results: `pytest -v` passed 22/22 in 25.57s against live PostgreSQL and RabbitMQ (including provider outcomes + compensation, HMAC + duplicate + out-of-order webhooks, expiry compensation, manual replay, crash-after-commit-before-ack redelivery idempotency, and crash-before-commit rollback + redelivery); `compileall -q app` passed; `alembic current` confirmed `0006_payments_shipping_recovery (head)`; live HTTP smoke check passed (`M6_LIVE_SMOKE_PASSED`).
 - Acceptance criteria: M6 PASS.
-- Commit: See latest Git commit.
+- Commit: `23a9327`.
 - Known issues: None.
 - Next exact action: Begin M7 — Seed data, tests and observability.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
+### [2026-12-06 08:12 IST] — Antigravity — M7 seed data, tests and observability
+- Status: DONE
+- Scope: M7 only — idempotent seed script for demo dataset, live auth/RBAC/tenant-isolation/concurrency/recovery tests, structured JSON logs with correlation IDs, `/health`, `/ready`, `/metrics`, and Locust load test with measured results.
+- Files changed: `requirements.txt`, `.env.example`, `app/core/config.py`, `app/observability.py`, `app/main.py`, `app/worker.py`, `app/seed.py`, `tests/test_m7_seed_observability.py`, `locustfile.py`, `HANDOFF.md`.
+- Implementation summary: Added `locust==2.32.4` and `prometheus-client==0.21.1` plus `REDIS_URL`/`redis_url` configuration. Implemented `app/observability.py` (`correlation_id_ctx`, `JsonLogFormatter`, `http_requests_total`, `http_request_duration_seconds`), API request middleware propagating `X-Correlation-ID`, `/ready` probing Postgres/Redis/RabbitMQ, `/metrics` Prometheus endpoint, and structured JSON logging + correlation ID context in `app/worker.py`. Implemented idempotent `app/seed.py` seeding 3 organizations, 10 warehouses, 100 products, 334 inventory items, 1,050 orders, 1,575 order items, 702 payments, and 348 shipments using `.example.com` demo credentials. Added `tests/test_m7_seed_observability.py` and `locustfile.py`.
+- Commands run: `docker compose down -v; docker compose up --build -d`, `docker compose stop worker; docker compose exec -T api python -m compileall -q app; docker compose exec -T api alembic current; docker compose exec -T api python -m app.seed; docker compose exec -T api python -m app.seed`, `docker compose run --rm --no-deps -T ... api sh -c "python -m compileall -q app tests && pytest -v"`, `docker compose start worker` + `/ready` + `/metrics` + `docker compose logs api worker`, `docker compose run --rm --no-deps -T ... api locust -f /app/locustfile.py --headless -u 20 -r 5 -t 20s --host http://api:8000 --only-summary`, `docker compose down -v`.
+- Tests run and actual results: `pytest -v` passed 25/25 in 37.11s against live PostgreSQL, Redis, and RabbitMQ; two consecutive CLI seed runs produced identical counts (`organizations=3`, `warehouses=10`, `products=100`, `inventory_items=334`, `orders=1050`, `order_items=1575`, `payments=702`, `shipments=348`); live `/ready` and `/metrics` returned 200 with JSON logs and `X-Correlation-ID`; headless Locust (20 users, 5/s spawn, 20s on AMD Ryzen 5 3500U 4C/8T, 5.92 GB RAM) executed 164 requests with 0 failures (0.00%) at 8.75 req/s aggregated (median 1200 ms, p95 6200 ms).
+- Acceptance criteria: M7 PASS.
+- Commit: See latest Git commit.
+- Known issues: None.
+- Next exact action: Begin M8 — Submission.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
@@ -390,6 +406,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — Implemented and verified M4 (orders, order items, idempotency records with request-hash conflict detection, deterministic split allocation, centralized order state machine and status history, and tests); ready for M5.
 - 2026-12-06 — Implemented and verified M5 (versioned event envelope, correlation ID, transactional outbox + publisher, durable RabbitMQ topology, separate `aio-pika` worker process, bounded TTL retry, DLQ + failed jobs, idempotent consumer, and live RabbitMQ/PostgreSQL tests); ready for M6.
 - 2026-12-06 — Implemented and verified M6 (deterministic fake payment/shipping providers, HMAC webhooks with duplicate/out-of-order protection, reservation expiry & failure compensation, manual failed-job replay, and RabbitMQ/PostgreSQL crash-recovery tests); ready for M7.
+- 2026-12-06 — Implemented and verified M7 (idempotent seed script for 3 orgs / 10 warehouses / 100 products / 1,050 orders, full 25-test suite including live auth/RBAC/isolation and crash recovery, structured JSON logs with `X-Correlation-ID`, `/health`, `/ready`, `/metrics`, and headless Locust load test with measured results); ready for M8.
 
 
 ## 8. Compact milestone-specific prompts
