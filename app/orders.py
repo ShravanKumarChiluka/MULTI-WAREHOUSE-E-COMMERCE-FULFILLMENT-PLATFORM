@@ -28,16 +28,19 @@ async def create_order(
     request: OrderCreate,
     response: Response,
     idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=1, max_length=128),
+    correlation_id: str | None = Header(default=None, alias="X-Correlation-ID", max_length=64),
     principal: Principal = Depends(require_roles(*ORDER_WRITE_ROLES)),
     db: AsyncSession = Depends(get_db),
 ) -> OrderResponse:
     organization_id = require_organization_id(principal)
+    cleaned_correlation_id = correlation_id.strip() if correlation_id and correlation_id.strip() else None
     order, created = await create_order_with_allocation(
         db,
         organization_id=organization_id,
         idempotency_key=idempotency_key.strip(),
         request=request,
         actor=principal,
+        correlation_id=cleaned_correlation_id,
     )
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -82,10 +85,12 @@ async def get_order(
 async def transition_order(
     order_id: int,
     request: OrderTransitionRequest,
+    correlation_id: str | None = Header(default=None, alias="X-Correlation-ID", max_length=64),
     principal: Principal = Depends(require_roles(*ORDER_WRITE_ROLES)),
     db: AsyncSession = Depends(get_db),
 ) -> OrderResponse:
     organization_id = require_organization_id(principal)
+    cleaned_correlation_id = correlation_id.strip() if correlation_id and correlation_id.strip() else None
     order = await get_order_for_org(db, organization_id, order_id)
     updated = await transition_order_status(
         db,
@@ -94,5 +99,6 @@ async def transition_order(
         reason=request.reason,
         actor=principal,
         commit=True,
+        correlation_id=cleaned_correlation_id,
     )
     return OrderResponse.model_validate(updated)

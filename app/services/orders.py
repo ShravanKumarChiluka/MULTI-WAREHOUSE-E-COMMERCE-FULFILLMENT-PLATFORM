@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.schemas import OrderCreate
 from app.services.inventory import release_reservation, reserve_inventory
+from app.services.outbox import enqueue_outbox_event
 
 ALLOWED_ORDER_TRANSITIONS: dict[str, set[str]] = {
     OrderStatus.PENDING.value: {
@@ -94,6 +95,8 @@ async def transition_order_status(
     reason: str | None,
     actor: Principal,
     commit: bool = True,
+    emit_outbox: bool = True,
+    correlation_id: str | None = None,
 ) -> Order:
     """Centralized order state machine validating transitions and logging history."""
     current_status = order.status
@@ -142,6 +145,22 @@ async def transition_order_status(
             actor_id=actor.subject_id,
         )
     )
+    if emit_outbox:
+        enqueue_outbox_event(
+            db,
+            organization_id=order.organization_id,
+            event_type=f"order.{to_status}",
+            aggregate_type="order",
+            aggregate_id=str(order.id),
+            correlation_id=correlation_id or str(uuid4()),
+            payload={
+                "order_id": order.id,
+                "order_number": order.order_number,
+                "from_status": previous_status,
+                "to_status": to_status,
+                "reason": reason,
+            },
+        )
     if commit:
         await db.commit()
         return await get_order_for_org(db, order.organization_id, order.id)
@@ -156,6 +175,7 @@ async def create_order_with_allocation(
     idempotency_key: str,
     request: OrderCreate,
     actor: Principal,
+    correlation_id: str | None = None,
 ) -> tuple[Order, bool]:
     """Ingest an order idempotently and deterministically allocate stock across eligible warehouses.
 
@@ -255,6 +275,7 @@ async def create_order_with_allocation(
         )
     )
 
+    created_allocations: list[OrderAllocation] = []
     sorted_items = sorted(request.items, key=lambda item: item.product_id)
     for req_item in sorted_items:
         order_item = OrderItem(
@@ -287,17 +308,17 @@ async def create_order_with_allocation(
                 actor=actor,
                 commit=False,
             )
-            db.add(
-                OrderAllocation(
-                    organization_id=organization_id,
-                    order_id=order.id,
-                    order_item_id=order_item.id,
-                    warehouse_id=warehouse.id,
-                    product_id=req_item.product_id,
-                    reservation_id=reservation.id,
-                    quantity=take,
-                )
+            allocation = OrderAllocation(
+                organization_id=organization_id,
+                order_id=order.id,
+                order_item_id=order_item.id,
+                warehouse_id=warehouse.id,
+                product_id=req_item.product_id,
+                reservation_id=reservation.id,
+                quantity=take,
             )
+            db.add(allocation)
+            created_allocations.append(allocation)
             remaining -= take
 
         if remaining > 0:
@@ -314,6 +335,7 @@ async def create_order_with_allocation(
         reason="inventory_allocated",
         actor=actor,
         commit=False,
+        emit_outbox=False,
     )
 
     db.add(
@@ -324,6 +346,29 @@ async def create_order_with_allocation(
             request_hash=request_hash,
             order_id=order.id,
         )
+    )
+    enqueue_outbox_event(
+        db,
+        organization_id=organization_id,
+        event_type="order.allocated",
+        aggregate_type="order",
+        aggregate_id=str(order.id),
+        correlation_id=correlation_id or str(uuid4()),
+        payload={
+            "order_id": order.id,
+            "order_number": order.order_number,
+            "delivery_region": order.delivery_region,
+            "status": order.status,
+            "allocations": [
+                {
+                    "warehouse_id": allocation.warehouse_id,
+                    "product_id": allocation.product_id,
+                    "quantity": allocation.quantity,
+                    "reservation_id": allocation.reservation_id,
+                }
+                for allocation in created_allocations
+            ],
+        },
     )
     try:
         await db.commit()

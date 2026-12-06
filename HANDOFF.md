@@ -11,11 +11,11 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M4 — Orders and allocation
-- **Current task:** M4 implementation and live PostgreSQL/Compose verification complete; ready to begin M5
+- **Current milestone:** M5 — Events and distributed workers
+- **Current task:** M5 implementation and live PostgreSQL/RabbitMQ/Compose verification complete; ready to begin M6
 - **Current owner:** Antigravity
-- **Last updated:** 2026-12-05
-- **Last verified commit:** 8b8fb3c (M4 implementation commit follows)
+- **Last updated:** 2026-12-06
+- **Last verified commit:** 6e6120d (M5 implementation commit follows)
 - **Known blockers:** None.
 
 ## 1. Mandatory instructions for every AI agent
@@ -138,16 +138,16 @@ Owner: Antigravity
 Acceptance: valid order is persisted once and allocation is deterministic and stock-safe.
 
 ### M5 — Events and distributed workers
-Status: NOT STARTED
-Owner: Unassigned
-- [ ] Versioned event envelope and correlation ID.
-- [ ] Outbox table and publisher.
-- [ ] RabbitMQ durable exchanges/queues.
-- [ ] Separate worker process using `aio-pika`.
-- [ ] Manual acknowledgement after successful DB commit.
-- [ ] Retry policy with bounded attempts/backoff.
-- [ ] Dead-letter queue and failed-job record.
-- [ ] Idempotent event consumer.
+Status: DONE
+Owner: Antigravity
+- [x] Versioned event envelope and correlation ID.
+- [x] Outbox table and publisher.
+- [x] RabbitMQ durable exchanges/queues.
+- [x] Separate worker process using `aio-pika`.
+- [x] Manual acknowledgement after successful DB commit.
+- [x] Retry policy with bounded attempts/backoff.
+- [x] Dead-letter queue and failed-job record.
+- [x] Idempotent event consumer.
 Acceptance: order event is published from outbox; worker processes it; transient failure retries; exhausted failure is inspectable.
 
 ### M6 — Payment, shipping and crash recovery
@@ -197,10 +197,11 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 
 ### Working features
 - FastAPI application starts with `/health` returning `{"status":"ok"}`.
-- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`, `0004_orders_allocation`) are wired.
+- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`, `0004_orders_allocation`, `0005_outbox_workers`) are wired.
 - M2 models and endpoints exist for organizations, users, and API clients with JWT verification, role checks, `/auth/me`, and organization-scoped member access.
 - M3 models and endpoints exist for warehouses (`/warehouses`, `/warehouses/{id}/regions`), products/SKUs (`/products`), per-warehouse inventory (`/inventory`, `/inventory/adjust`, `/inventory/movements`), and atomic row-locked reservation/release (`/inventory/reserve`, `/inventory/reservations`, `/inventory/reservations/{id}/release`).
-- M4 models and endpoints exist for orders (`/orders`, `/orders/{id}`, `/orders/{id}/transition`), order items, split warehouse allocations (`order_allocations`), order status history (`order_status_history`), and idempotency records (`idempotency_records`) with SHA-256 request-hash conflict detection, PostgreSQL transaction advisory locking (`pg_advisory_xact_lock`), deterministic active-warehouse + delivery-region + `(priority, id)` split allocation, centralized order state machine validation, and atomic reservation release on cancellation.
+- M4 models and endpoints exist for orders (`/orders`, `/orders/{id}`, `/orders/{id}/transition`), order items, split warehouse allocations (`order_allocations`), order status history (`order_status_history`), and idempotency records (`idempotency_records`) with SHA-256 request-hash conflict detection, `pg_advisory_xact_lock`, deterministic active-warehouse + delivery-region + `(priority, id)` split allocation, centralized order state machine, and atomic reservation release on cancellation.
+- M5 outbox, RabbitMQ topology, and distributed `aio-pika` worker exist: `EventEnvelope` (`event_version=1`) + `X-Correlation-ID` propagation, transactional `outbox_events` emission in `create_order_with_allocation` and `transition_order_status`, `SKIP LOCKED` outbox publisher, durable RabbitMQ topic/retry/DLX exchanges & queues, separate `worker` container (`python -m app.worker`) with AMQP startup retry, DB-backed `processed_events` idempotency, manual `ack` strictly after DB commit, bounded exponential TTL retry, `failed_jobs` + DLQ routing on exhausted retries, and tenant-scoped inspectability endpoints (`/events/outbox`, `/events/processed`, `/events/failed-jobs`, `/events/failed-jobs/{id}`).
 
 ### Installed resources
 - Docker Engine 29.1.3.
@@ -210,27 +211,26 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - User `ubuntu` added to the `docker` group.
 
 ### Files created/changed
-- M4 changes: `app/models.py`, `app/schemas.py`, `app/services/inventory.py`, `app/services/orders.py`, `app/orders.py`, `app/main.py`, `alembic/versions/0004_orders_allocation.py`, `tests/test_m4_orders.py`, `HANDOFF.md`.
+- M5 changes: `requirements.txt`, `.env.example`, `docker-compose.yml`, `app/core/config.py`, `app/models.py`, `app/schemas.py`, `app/messaging/__init__.py`, `app/messaging/rabbitmq.py`, `app/services/outbox.py`, `app/services/orders.py`, `app/orders.py`, `app/events.py`, `app/worker.py`, `app/main.py`, `alembic/versions/0005_outbox_workers.py`, `tests/test_m5_events_workers.py`, `HANDOFF.md`.
 
 ### Commands actually run
-- `docker compose up --build -d` and `docker compose up --build -d api` → rebuilt API image and started `postgres`, `redis`, `rabbitmq`, and `api` cleanly.
-- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0004_orders_allocation (head)`.
-- `docker compose run --rm --no-deps -v ...\tests:/app/tests:ro -v ...\pytest.ini:/app/pytest.ini:ro api pytest -v` → 13 passed in 10.80s.
-- Live HTTP M4 smoke check against `http://127.0.0.1:8000` (`POST /auth/register`, `/products`, `/warehouses`, `/inventory/adjust`, `/orders`, `/orders/{id}/transition`) → passed (`M4_FINAL_SMOKE_PASSED`).
-- `docker compose down -v` → stopped and removed test containers and volumes cleanly.
+- `docker compose down -v; docker compose up --build -d` → rebuilt `api` and `worker` images with `aio-pika==9.5.4` and started `postgres`, `redis`, `rabbitmq`, `api`, and `worker`.
+- `docker compose ps` & `docker compose logs worker` → confirmed `worker-1` connected to RabbitMQ and began consuming `fulfillment.worker.orders`.
+- Live end-to-end Compose worker check (`POST /orders` with `X-Correlation-ID: corr-e2e-1` -> polled `GET /orders/{id}` -> checked `/events/outbox` and `/events/processed`) → passed (`M5_LIVE_WORKER_E2E_PASSED`).
+- `docker compose stop worker; docker compose exec -T api sh -c "python -m compileall -q app && alembic current"; docker compose run --rm --no-deps ... api pytest -v` → `0005_outbox_workers (head)`, 17 passed in 17.42s.
 
 ### Test results
-- PASS — 13 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL): 1 health test, 3 M2 auth/security unit tests, 4 M3 warehouse/product/inventory/concurrency tests, and 5 M4 tests covering route registration, canonical request-hash determinism, idempotent replay vs. 409 payload conflict, deterministic priority + split allocation, tenant isolation, invalid-transition rejection, cancellation reservation release, and 10-way concurrent duplicate idempotency + stock safety.
+- PASS — 17 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL + live RabbitMQ): 1 health test, 3 M2 auth/security unit tests, 4 M3 inventory/concurrency tests, 5 M4 order/allocation/idempotency/transition tests, and 4 M5 tests covering route/envelope/backoff defaults, transactional outbox rollback vs. commit + RabbitMQ publishing + idempotent redelivery, transient failure TTL retry recovery, and exhausted failure DLQ routing + `failed_jobs` tenant-scoped visibility.
 - PASS — Python compilation (`python -m compileall -q app`).
-- PASS — Live Windows Compose PostgreSQL migration to `0004_orders_allocation (head)`.
-- PASS — Live Compose HTTP M4 smoke test.
+- PASS — Live Windows Compose PostgreSQL migration to `0005_outbox_workers (head)`.
+- PASS — Live Compose `api` + `worker` + `rabbitmq` + `postgres` end-to-end order event processing (`M5_LIVE_WORKER_E2E_PASSED`).
 - PASS — No secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
 
 ### Known bugs/blockers
 - None.
 
 ### Next exact action
-1. Begin M5 — Events and distributed workers (versioned event envelope + correlation ID, transactional outbox table + publisher, durable RabbitMQ exchanges/queues, separate `aio-pika` worker process with manual ack after DB commit, bounded retry/backoff, dead-letter queue + failed-job record, and idempotent event consumer).
+1. Begin M6 — Payment, shipping and crash recovery (deterministic fake payment and shipping providers with success/failure/delayed results, HMAC webhook signature verification, duplicate/out-of-order webhook handling, reservation expiry and compensation, manual failed-job replay endpoint/command, and worker crash-recovery tests before/after DB commit vs. ack).
 
 ## 5. Compact agent prompts
 
@@ -347,6 +347,20 @@ Append a new entry below every time a task or milestone changes.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
+### [2026-12-06 07:25 IST] — Antigravity — M5 events and distributed workers
+- Status: DONE
+- Scope: M5 only — versioned event envelope and correlation ID, transactional outbox + publisher, durable RabbitMQ topology, separate `aio-pika` worker process with manual ack after DB commit, bounded retry/backoff, DLQ + failed-job record, idempotent consumer, and RabbitMQ/PostgreSQL integration tests.
+- Files changed: `requirements.txt`, `.env.example`, `docker-compose.yml`, `app/core/config.py`, `app/models.py`, `app/schemas.py`, `app/messaging/__init__.py`, `app/messaging/rabbitmq.py`, `app/services/outbox.py`, `app/services/orders.py`, `app/orders.py`, `app/events.py`, `app/worker.py`, `app/main.py`, `alembic/versions/0005_outbox_workers.py`, `tests/test_m5_events_workers.py`, `HANDOFF.md`.
+- Implementation summary: Added `aio-pika==9.5.4`, RabbitMQ/worker settings, `OutboxEvent`/`ProcessedEvent`/`FailedJob` models, and migration `0005_outbox_workers`. Added `EventEnvelope` (`event_version=1`) and `X-Correlation-ID` propagation into M4 order creation and status transitions inside the same DB transaction (`enqueue_outbox_event`). Implemented durable RabbitMQ exchanges/queues (`fulfillment.events`, `fulfillment.events.retry`, `fulfillment.events.dlx`), `FOR UPDATE SKIP LOCKED` outbox publisher, separate `worker` Compose service (`python -m app.worker`), DB-backed `processed_events` idempotency with manual `ack` strictly after commit, exponential TTL retry, `failed_jobs` + DLQ routing, and `/events/*` inspectability endpoints.
+- Commands run: `docker compose down -v; docker compose up --build -d`, `docker compose ps`, `docker compose logs worker`, live HTTP e2e check against `api` + `worker`, `docker compose stop worker; docker compose exec -T api sh -c "python -m compileall -q app && alembic current"; docker compose run --rm --no-deps ... api pytest -v`.
+- Tests run and actual results: `pytest -v` passed 17/17 in 17.42s against live PostgreSQL and RabbitMQ (including M5 envelope/backoff, outbox atomicity + RabbitMQ publish + idempotent redelivery, transient failure TTL retry, and exhausted failure DLQ + `failed_jobs` visibility); `compileall -q app` passed; `alembic current` confirmed `0005_outbox_workers (head)`; live Compose `worker` e2e flow passed (`M5_LIVE_WORKER_E2E_PASSED`).
+- Acceptance criteria: M5 PASS.
+- Commit: See latest Git commit.
+- Known issues: None.
+- Next exact action: Begin M6 — Payment, shipping and crash recovery.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
 ## 7. Change log
 
 - 2026-12-05 — Initial handoff tracker created. No implementation verified.
@@ -358,6 +372,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — Verified clean Windows Docker Desktop Compose startup, migrations, pytest suite, and live M2 auth/tenant-isolation endpoints; marked M1 DONE and ready for M3.
 - 2026-12-05 — Implemented and verified M3 (warehouses, delivery regions, products/SKUs, per-warehouse inventory, movement history, atomic reserve/release, DB constraints, and concurrent reservation test); ready for M4.
 - 2026-12-05 — Implemented and verified M4 (orders, order items, idempotency records with request-hash conflict detection, deterministic split allocation, centralized order state machine and status history, and tests); ready for M5.
+- 2026-12-06 — Implemented and verified M5 (versioned event envelope, correlation ID, transactional outbox + publisher, durable RabbitMQ topology, separate `aio-pika` worker process, bounded TTL retry, DLQ + failed jobs, idempotent consumer, and live RabbitMQ/PostgreSQL tests); ready for M6.
 
 
 ## 8. Compact milestone-specific prompts

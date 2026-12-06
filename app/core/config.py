@@ -11,6 +11,17 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-local-env-only"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
+    rabbitmq_url: str = "amqp://fulfillment:fulfillment@rabbitmq:5672/"
+    rabbitmq_exchange: str = "fulfillment.events"
+    rabbitmq_queue: str = "fulfillment.worker.orders"
+    rabbitmq_retry_queue: str = "fulfillment.worker.orders.retry"
+    rabbitmq_retry_exchange: str = "fulfillment.events.retry"
+    rabbitmq_dlq: str = "fulfillment.worker.orders.dlq"
+    rabbitmq_dlx: str = "fulfillment.events.dlx"
+    outbox_poll_interval_seconds: float = 0.5
+    outbox_batch_size: int = 50
+    worker_max_attempts: int = 3
+    worker_retry_delay_ms: int = 250
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

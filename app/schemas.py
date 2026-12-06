@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -296,3 +297,64 @@ class OrderResponse(BaseModel):
     items: list[OrderItemResponse]
     allocations: list[OrderAllocationResponse]
     status_history: list[OrderStatusHistoryResponse]
+
+
+class EventEnvelope(BaseModel):
+    event_id: str
+    event_type: str
+    event_version: int = Field(default=1, ge=1)
+    occurred_at: datetime
+    correlation_id: str
+    organization_id: int
+    aggregate_type: str
+    aggregate_id: str
+    payload: dict[str, Any]
+
+
+class OutboxEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    event_id: str
+    event_type: str
+    event_version: int
+    aggregate_type: str
+    aggregate_id: str
+    correlation_id: str
+    routing_key: str
+    payload: dict[str, Any]
+    status: str
+    publish_attempts: int
+    last_error: str | None
+    created_at: datetime
+    published_at: datetime | None
+
+
+class ProcessedEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    consumer_name: str
+    event_id: str
+    event_type: str
+    correlation_id: str
+    processed_at: datetime
+
+
+class FailedJobResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    event_id: str
+    event_type: str
+    consumer_name: str
+    queue_name: str
+    correlation_id: str
+    payload: dict[str, Any]
+    attempts: int
+    error_message: str
+    status: str
+    created_at: datetime
