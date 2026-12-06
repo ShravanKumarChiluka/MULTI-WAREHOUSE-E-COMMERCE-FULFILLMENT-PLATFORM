@@ -11,11 +11,11 @@
 - **OS:** Windows 10/11
 - **Backend:** Python + FastAPI
 - **Status:** IN PROGRESS
-- **Current milestone:** M5 — Events and distributed workers
-- **Current task:** M5 implementation and live PostgreSQL/RabbitMQ/Compose verification complete; ready to begin M6
+- **Current milestone:** M6 — Payment, shipping and crash recovery
+- **Current task:** M6 implementation and live PostgreSQL/RabbitMQ/Compose verification complete; ready to begin M7
 - **Current owner:** Antigravity
 - **Last updated:** 2026-12-06
-- **Last verified commit:** 6e6120d (M5 implementation commit follows)
+- **Last verified commit:** 0bd54ae (M6 implementation commit follows)
 - **Known blockers:** None.
 
 ## 1. Mandatory instructions for every AI agent
@@ -151,16 +151,16 @@ Owner: Antigravity
 Acceptance: order event is published from outbox; worker processes it; transient failure retries; exhausted failure is inspectable.
 
 ### M6 — Payment, shipping and crash recovery
-Status: NOT STARTED
-Owner: Unassigned
-- [ ] Fake payment provider: success, failure and delayed result.
-- [ ] Fake shipping provider: success, failure and delayed result.
-- [ ] HMAC webhook signature verification.
-- [ ] Duplicate and out-of-order webhook handling.
-- [ ] Reservation expiry and compensation.
-- [ ] Manual failed-job replay endpoint/command.
-- [ ] Crash-after-reservation-before-ack test.
-- [ ] Crash-before-transaction-commit test.
+Status: DONE
+Owner: Antigravity
+- [x] Fake payment provider: success, failure and delayed result.
+- [x] Fake shipping provider: success, failure and delayed result.
+- [x] HMAC webhook signature verification.
+- [x] Duplicate and out-of-order webhook handling.
+- [x] Reservation expiry and compensation.
+- [x] Manual failed-job replay endpoint/command.
+- [x] Crash-after-reservation-before-ack test.
+- [x] Crash-before-transaction-commit test.
 Acceptance: redelivery after crash does not reserve inventory twice; final stock and reservation rows are correct.
 
 ### M7 — Seed data, tests and observability
@@ -197,11 +197,12 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 
 ### Working features
 - FastAPI application starts with `/health` returning `{"status":"ok"}`.
-- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`, `0004_orders_allocation`, `0005_outbox_workers`) are wired.
+- Environment-backed settings, async SQLAlchemy session/engine, and Alembic migrations (`0001_initial`, `0002_auth_tenancy`, `0003_warehouses_inventory`, `0004_orders_allocation`, `0005_outbox_workers`, `0006_payments_shipping_recovery`) are wired.
 - M2 models and endpoints exist for organizations, users, and API clients with JWT verification, role checks, `/auth/me`, and organization-scoped member access.
 - M3 models and endpoints exist for warehouses (`/warehouses`, `/warehouses/{id}/regions`), products/SKUs (`/products`), per-warehouse inventory (`/inventory`, `/inventory/adjust`, `/inventory/movements`), and atomic row-locked reservation/release (`/inventory/reserve`, `/inventory/reservations`, `/inventory/reservations/{id}/release`).
-- M4 models and endpoints exist for orders (`/orders`, `/orders/{id}`, `/orders/{id}/transition`), order items, split warehouse allocations (`order_allocations`), order status history (`order_status_history`), and idempotency records (`idempotency_records`) with SHA-256 request-hash conflict detection, `pg_advisory_xact_lock`, deterministic active-warehouse + delivery-region + `(priority, id)` split allocation, centralized order state machine, and atomic reservation release on cancellation.
-- M5 outbox, RabbitMQ topology, and distributed `aio-pika` worker exist: `EventEnvelope` (`event_version=1`) + `X-Correlation-ID` propagation, transactional `outbox_events` emission in `create_order_with_allocation` and `transition_order_status`, `SKIP LOCKED` outbox publisher, durable RabbitMQ topic/retry/DLX exchanges & queues, separate `worker` container (`python -m app.worker`) with AMQP startup retry, DB-backed `processed_events` idempotency, manual `ack` strictly after DB commit, bounded exponential TTL retry, `failed_jobs` + DLQ routing on exhausted retries, and tenant-scoped inspectability endpoints (`/events/outbox`, `/events/processed`, `/events/failed-jobs`, `/events/failed-jobs/{id}`).
+- M4 models and endpoints exist for orders (`/orders`, `/orders/{id}`, `/orders/{id}/transition`), order items, split warehouse allocations (`order_allocations`), order status history (`order_status_history`), and idempotency records (`idempotency_records`) with SHA-256 request-hash conflict detection, `pg_advisory_xact_lock`, deterministic active-warehouse + delivery-region + `(priority, id)` split allocation, centralized order state machine, and atomic reservation release on cancellation/failure.
+- M5 outbox, RabbitMQ topology, and distributed `aio-pika` worker exist: `EventEnvelope` (`event_version=1`) + `X-Correlation-ID` propagation, transactional `outbox_events` emission, `SKIP LOCKED` outbox publisher, durable RabbitMQ exchanges/queues, separate `worker` container (`python -m app.worker`), `processed_events` idempotency, manual `ack` after DB commit, bounded TTL retry, `failed_jobs` + DLQ routing, and `/events/*` endpoints.
+- M6 payment, shipping, webhooks, expiry, replay, and crash recovery exist: deterministic simulated payment/shipping providers (`app/services/providers.py`) invoked strictly outside open DB transactions (`app/services/fulfillment.py`, `/fulfillment/orders/{id}/pay`, `/fulfillment/orders/{id}/ship`, `/fulfillment/orders/{id}/payment`, `/fulfillment/orders/{id}/shipment`), atomic compensation on payment/shipping failure, reservation TTL expiry (`expire_stale_reservations`, `/fulfillment/reservations/expire`, worker sweep loop), HMAC-SHA256 webhooks (`/webhooks/{provider}`) with unique `(provider, webhook_event_id)` duplicate protection and out-of-order state guards, manual failed-job replay (`/events/failed-jobs/{id}/replay` and `python -m app.replay`), and deterministic worker crash hooks (`SimulatedWorkerCrash`, `before_commit_hook`, `after_commit_hook`).
 
 ### Installed resources
 - Docker Engine 29.1.3.
@@ -211,26 +212,27 @@ Acceptance: a fresh clone can be started locally using README instructions; reco
 - User `ubuntu` added to the `docker` group.
 
 ### Files created/changed
-- M5 changes: `requirements.txt`, `.env.example`, `docker-compose.yml`, `app/core/config.py`, `app/models.py`, `app/schemas.py`, `app/messaging/__init__.py`, `app/messaging/rabbitmq.py`, `app/services/outbox.py`, `app/services/orders.py`, `app/orders.py`, `app/events.py`, `app/worker.py`, `app/main.py`, `alembic/versions/0005_outbox_workers.py`, `tests/test_m5_events_workers.py`, `HANDOFF.md`.
+- M6 changes: `.env.example`, `app/core/config.py`, `app/models.py`, `app/schemas.py`, `app/services/inventory.py`, `app/services/orders.py`, `app/services/providers.py`, `app/services/fulfillment.py`, `app/services/webhooks.py`, `app/services/replay.py`, `app/fulfillment.py`, `app/webhooks.py`, `app/events.py`, `app/replay.py`, `app/worker.py`, `app/main.py`, `alembic/versions/0006_payments_shipping_recovery.py`, `tests/test_m6_fulfillment_recovery.py`, `HANDOFF.md`.
 
 ### Commands actually run
-- `docker compose down -v; docker compose up --build -d` → rebuilt `api` and `worker` images with `aio-pika==9.5.4` and started `postgres`, `redis`, `rabbitmq`, `api`, and `worker`.
-- `docker compose ps` & `docker compose logs worker` → confirmed `worker-1` connected to RabbitMQ and began consuming `fulfillment.worker.orders`.
-- Live end-to-end Compose worker check (`POST /orders` with `X-Correlation-ID: corr-e2e-1` -> polled `GET /orders/{id}` -> checked `/events/outbox` and `/events/processed`) → passed (`M5_LIVE_WORKER_E2E_PASSED`).
-- `docker compose stop worker; docker compose exec -T api sh -c "python -m compileall -q app && alembic current"; docker compose run --rm --no-deps ... api pytest -v` → `0005_outbox_workers (head)`, 17 passed in 17.42s.
+- `docker compose down -v; docker compose up --build -d` → rebuilt `api` and `worker` images and started all services cleanly.
+- `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"` → passed; `0006_payments_shipping_recovery (head)`.
+- Live M6 Compose HTTP smoke check (`POST /auth/register`, `/products`, `/warehouses`, `/inventory/adjust`, `/orders` with `PAY_DELAY`, `/fulfillment/orders/{id}/pay`, HMAC-signed `/webhooks/payment`, `/fulfillment/orders/{id}/ship`) → passed (`M6_LIVE_SMOKE_PASSED`).
+- `docker compose stop worker; docker compose run --rm --no-deps ... api pytest -v` → 22 passed in 25.57s.
+- `docker compose down -v` → stopped and removed test containers and volumes cleanly.
 
 ### Test results
-- PASS — 17 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL + live RabbitMQ): 1 health test, 3 M2 auth/security unit tests, 4 M3 inventory/concurrency tests, 5 M4 order/allocation/idempotency/transition tests, and 4 M5 tests covering route/envelope/backoff defaults, transactional outbox rollback vs. commit + RabbitMQ publishing + idempotent redelivery, transient failure TTL retry recovery, and exhausted failure DLQ routing + `failed_jobs` tenant-scoped visibility.
+- PASS — 22 tests in `tests/` (`pytest -v` inside API container on Python 3.12.16 against live PostgreSQL + live RabbitMQ): 1 health test, 3 M2 auth/security unit tests, 4 M3 inventory/concurrency tests, 5 M4 order/allocation/idempotency/transition tests, 4 M5 outbox/RabbitMQ/worker tests, and 5 M6 tests covering route/HMAC verification, payment & shipping success/failure/delayed + compensation + duplicate/out-of-order webhooks, reservation expiry compensation, manual failed-job replay, crash-after-reservation-commit-before-ack redelivery idempotency, and crash-before-transaction-commit rollback + redelivery.
 - PASS — Python compilation (`python -m compileall -q app`).
-- PASS — Live Windows Compose PostgreSQL migration to `0005_outbox_workers (head)`.
-- PASS — Live Compose `api` + `worker` + `rabbitmq` + `postgres` end-to-end order event processing (`M5_LIVE_WORKER_E2E_PASSED`).
+- PASS — Live Windows Compose PostgreSQL migration to `0006_payments_shipping_recovery (head)`.
+- PASS — Live Compose HTTP M6 smoke test (`M6_LIVE_SMOKE_PASSED`).
 - PASS — No secrets added; `.env` remains ignored and `.env.example` contains placeholders only.
 
 ### Known bugs/blockers
 - None.
 
 ### Next exact action
-1. Begin M6 — Payment, shipping and crash recovery (deterministic fake payment and shipping providers with success/failure/delayed results, HMAC webhook signature verification, duplicate/out-of-order webhook handling, reservation expiry and compensation, manual failed-job replay endpoint/command, and worker crash-recovery tests before/after DB commit vs. ack).
+1. Begin M7 — Seed data, tests and observability (repeatable deterministic seed script for 3 organizations, 10 warehouses, 100 products, >=1,000 orders + items + inventory + payments + shipments; critical integration/concurrency/recovery tests; structured logs + correlation IDs; `/health`, `/ready`, and `/metrics`; Locust load test script and actual recorded measurements).
 
 ## 5. Compact agent prompts
 
@@ -361,6 +363,20 @@ Append a new entry below every time a task or milestone changes.
 - Safe for another agent to continue: YES.
 - Module ownership / files currently being edited: None.
 
+### [2026-12-06 07:45 IST] — Antigravity — M6 payment, shipping and crash recovery
+- Status: DONE
+- Scope: M6 only — deterministic fake payment/shipping providers (success, failure, delayed), HMAC-SHA256 webhooks with duplicate and out-of-order handling, reservation expiry + compensation, manual failed-job replay endpoint and CLI command, and RabbitMQ/PostgreSQL worker crash-recovery tests.
+- Files changed: `.env.example`, `app/core/config.py`, `app/models.py`, `app/schemas.py`, `app/services/inventory.py`, `app/services/orders.py`, `app/services/providers.py`, `app/services/fulfillment.py`, `app/services/webhooks.py`, `app/services/replay.py`, `app/fulfillment.py`, `app/webhooks.py`, `app/events.py`, `app/replay.py`, `app/worker.py`, `app/main.py`, `alembic/versions/0006_payments_shipping_recovery.py`, `tests/test_m6_fulfillment_recovery.py`, `HANDOFF.md`.
+- Implementation summary: Added `Payment`, `Shipment`, `WebhookEvent`, and `InventoryReservation.expires_at` via migration `0006_payments_shipping_recovery`. Implemented pure async fake payment/shipping providers called strictly outside open DB transactions, with automatic reservation compensation on payment/shipping failure. Added constant-time HMAC-SHA256 webhook endpoint `/webhooks/{provider}` with unique `(provider, webhook_event_id)` deduplication and out-of-order guards. Added `expire_stale_reservations` + `/fulfillment/reservations/expire` + worker background sweep, manual replay via `/events/failed-jobs/{id}/replay` and `python -m app.replay`, and deterministic `SimulatedWorkerCrash` hooks (`before_commit_hook`, `after_commit_hook`) tested with real RabbitMQ unacked redelivery.
+- Commands run: `docker compose down -v; docker compose up --build -d`, `docker compose exec -T api sh -c "python -m compileall -q app && alembic current"`, live HTTP M6 smoke check, `docker compose stop worker; docker compose run --rm --no-deps ... api pytest -v`, `docker compose down -v`.
+- Tests run and actual results: `pytest -v` passed 22/22 in 25.57s against live PostgreSQL and RabbitMQ (including provider outcomes + compensation, HMAC + duplicate + out-of-order webhooks, expiry compensation, manual replay, crash-after-commit-before-ack redelivery idempotency, and crash-before-commit rollback + redelivery); `compileall -q app` passed; `alembic current` confirmed `0006_payments_shipping_recovery (head)`; live HTTP smoke check passed (`M6_LIVE_SMOKE_PASSED`).
+- Acceptance criteria: M6 PASS.
+- Commit: See latest Git commit.
+- Known issues: None.
+- Next exact action: Begin M7 — Seed data, tests and observability.
+- Safe for another agent to continue: YES.
+- Module ownership / files currently being edited: None.
+
 ## 7. Change log
 
 - 2026-12-05 — Initial handoff tracker created. No implementation verified.
@@ -373,6 +389,7 @@ Append a new entry below every time a task or milestone changes.
 - 2026-12-05 — Implemented and verified M3 (warehouses, delivery regions, products/SKUs, per-warehouse inventory, movement history, atomic reserve/release, DB constraints, and concurrent reservation test); ready for M4.
 - 2026-12-05 — Implemented and verified M4 (orders, order items, idempotency records with request-hash conflict detection, deterministic split allocation, centralized order state machine and status history, and tests); ready for M5.
 - 2026-12-06 — Implemented and verified M5 (versioned event envelope, correlation ID, transactional outbox + publisher, durable RabbitMQ topology, separate `aio-pika` worker process, bounded TTL retry, DLQ + failed jobs, idempotent consumer, and live RabbitMQ/PostgreSQL tests); ready for M6.
+- 2026-12-06 — Implemented and verified M6 (deterministic fake payment/shipping providers, HMAC webhooks with duplicate/out-of-order protection, reservation expiry & failure compensation, manual failed-job replay, and RabbitMQ/PostgreSQL crash-recovery tests); ready for M7.
 
 
 ## 8. Compact milestone-specific prompts

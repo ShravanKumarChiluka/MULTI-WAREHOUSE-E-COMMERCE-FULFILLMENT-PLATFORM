@@ -118,6 +118,7 @@ async def reserve_inventory(
     reservation_key: str | None,
     reason: str | None,
     actor: Principal,
+    expires_at: datetime | None = None,
     commit: bool = True,
 ) -> InventoryReservation:
     """Atomically reserve available inventory using row-level locking and DB constraints."""
@@ -166,6 +167,7 @@ async def reserve_inventory(
         reservation_key=key,
         quantity=quantity,
         status=ReservationStatus.ACTIVE.value,
+        expires_at=expires_at,
     )
     db.add(reservation)
     try:
@@ -221,6 +223,7 @@ async def release_reservation(
     reservation_id: int,
     reason: str | None,
     actor: Principal,
+    target_status: str = ReservationStatus.RELEASED.value,
     commit: bool = True,
 ) -> InventoryReservation:
     """Atomically release an active inventory reservation and record a release movement."""
@@ -253,7 +256,7 @@ async def release_reservation(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invalid reserved balance")
 
     item.reserved -= reservation.quantity
-    reservation.status = ReservationStatus.RELEASED.value
+    reservation.status = target_status
     reservation.released_at = datetime.now(timezone.utc)
     db.add(
         InventoryMovement(

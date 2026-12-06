@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
 
@@ -18,6 +19,7 @@ from app.messaging.rabbitmq import (
 )
 from app.models import FailedJob, FailedJobStatus, OrderStatus, ProcessedEvent
 from app.schemas import EventEnvelope
+from app.services.fulfillment import expire_stale_reservations
 from app.services.orders import get_order_for_org, transition_order_status
 from app.services.outbox import publish_pending_outbox_batch
 
@@ -25,6 +27,19 @@ logger = logging.getLogger(__name__)
 
 CONSUMER_NAME = "order_fulfillment_worker"
 EventHandler = Callable[[AsyncSession, EventEnvelope], Awaitable[None]]
+CrashHook = Callable[[], Awaitable[None] | None]
+
+
+class SimulatedWorkerCrash(BaseException):
+    """Deterministic worker crash exception bypassing retry/DLQ so broker redelivers unacked messages."""
+
+
+async def _invoke_hook(hook: CrashHook | None) -> None:
+    if hook is None:
+        return
+    result = hook()
+    if inspect.isawaitable(result):
+        await result
 
 
 def calculate_backoff_ms(attempt: int, base_delay_ms: int) -> int:
@@ -104,6 +119,8 @@ async def process_incoming_message(
     settings: Settings,
     handler: EventHandler = handle_order_event_payload,
     consumer_name: str = CONSUMER_NAME,
+    before_commit_hook: CrashHook | None = None,
+    after_commit_hook: CrashHook | None = None,
 ) -> None:
     """Process one RabbitMQ delivery with DB-backed idempotency, manual ack after commit, and retry/DLQ."""
     headers = dict(message.headers or {})
@@ -144,6 +161,7 @@ async def process_incoming_message(
                 return
 
             await handler(db, envelope)
+            await _invoke_hook(before_commit_hook)
             await db.commit()
     except Exception as exc:
         error_text = str(exc) or exc.__class__.__name__
@@ -196,6 +214,7 @@ async def process_incoming_message(
         await message.ack()
         return
 
+    await _invoke_hook(after_commit_hook)
     # Manual ack is strictly sent only after the DB transaction commits.
     await message.ack()
 
@@ -217,6 +236,25 @@ async def _publisher_loop(
             logger.warning("Outbox publisher iteration failed: %s", exc)
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=settings.outbox_poll_interval_seconds)
+        except TimeoutError:
+            pass
+
+
+async def _expiry_loop(
+    session_factory: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    stop_event: asyncio.Event,
+) -> None:
+    while not stop_event.is_set():
+        try:
+            async with session_factory() as db:
+                expired = await expire_stale_reservations(db)
+                if expired:
+                    logger.info("Expired %d stale inventory reservations", len(expired))
+        except Exception as exc:
+            logger.warning("Reservation expiry sweep failed: %s", exc)
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=settings.expiry_poll_interval_seconds)
         except TimeoutError:
             pass
 
@@ -255,12 +293,16 @@ async def run_worker() -> None:
         publisher_task = asyncio.create_task(
             _publisher_loop(AsyncSessionLocal, topology, settings, stop_event)
         )
+        expiry_task = asyncio.create_task(
+            _expiry_loop(AsyncSessionLocal, settings, stop_event)
+        )
         try:
             await stop_event.wait()
         finally:
             stop_event.set()
             await topology.queue.cancel(consumer_tag)
             await publisher_task
+            await expiry_task
 
 
 if __name__ == "__main__":

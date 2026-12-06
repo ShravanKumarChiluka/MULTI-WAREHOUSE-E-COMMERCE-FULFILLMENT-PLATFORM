@@ -3,9 +3,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.dependencies import Principal, get_current_principal, require_organization_id
-from app.models import FailedJob, FailedJobStatus, OutboxEvent, OutboxStatus, ProcessedEvent
-from app.schemas import FailedJobResponse, OutboxEventResponse, ProcessedEventResponse
+from app.dependencies import Principal, get_current_principal, require_organization_id, require_roles
+from app.models import FailedJob, FailedJobStatus, OutboxEvent, OutboxStatus, ProcessedEvent, UserRole
+from app.schemas import FailedJobReplayResponse, FailedJobResponse, OutboxEventResponse, ProcessedEventResponse
+from app.services.replay import replay_failed_job
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -98,3 +99,19 @@ async def get_failed_job(
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Failed job not found")
     return FailedJobResponse.model_validate(job)
+
+
+@router.post("/failed-jobs/{failed_job_id}/replay", response_model=FailedJobReplayResponse)
+async def replay_failed_job_endpoint(
+    failed_job_id: int,
+    principal: Principal = Depends(
+        require_roles(
+            UserRole.SUPER_ADMIN.value,
+            UserRole.ORGANIZATION_ADMIN.value,
+            UserRole.WAREHOUSE_MANAGER.value,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> FailedJobReplayResponse:
+    organization_id = require_organization_id(principal)
+    return await replay_failed_job(db, failed_job_id=failed_job_id, organization_id=organization_id)

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from uuid import uuid4
@@ -8,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.dependencies import Principal
 from app.models import (
     IdempotencyRecord,
@@ -48,6 +50,7 @@ ALLOWED_ORDER_TRANSITIONS: dict[str, set[str]] = {
     OrderStatus.PAID.value: {
         OrderStatus.SHIPPED.value,
         OrderStatus.CANCELLED.value,
+        OrderStatus.FAILED.value,
     },
     OrderStatus.SHIPPED.value: {
         OrderStatus.DELIVERED.value,
@@ -109,7 +112,7 @@ async def transition_order_status(
             detail=f"Invalid order transition from '{current_status}' to '{to_status}'",
         )
 
-    if to_status == OrderStatus.CANCELLED.value:
+    if to_status in (OrderStatus.CANCELLED.value, OrderStatus.FAILED.value):
         allocations = (
             await db.scalars(
                 select(OrderAllocation)
@@ -127,7 +130,7 @@ async def transition_order_status(
                     db,
                     organization_id=order.organization_id,
                     reservation_id=allocation.reservation_id,
-                    reason=reason or "order_cancelled",
+                    reason=reason or f"order_{to_status}",
                     actor=actor,
                     commit=False,
                 )
@@ -275,6 +278,9 @@ async def create_order_with_allocation(
         )
     )
 
+    reservation_expires_at = datetime.now(timezone.utc) + timedelta(
+        seconds=get_settings().reservation_ttl_seconds
+    )
     created_allocations: list[OrderAllocation] = []
     sorted_items = sorted(request.items, key=lambda item: item.product_id)
     for req_item in sorted_items:
@@ -306,6 +312,7 @@ async def create_order_with_allocation(
                 reservation_key=f"order:{order.id}:item:{order_item.id}",
                 reason=f"order {order.order_number} allocation",
                 actor=actor,
+                expires_at=reservation_expires_at,
                 commit=False,
             )
             allocation = OrderAllocation(

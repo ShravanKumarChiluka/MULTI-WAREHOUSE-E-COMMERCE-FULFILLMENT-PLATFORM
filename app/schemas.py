@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -358,3 +358,70 @@ class FailedJobResponse(BaseModel):
     error_message: str
     status: str
     created_at: datetime
+
+
+class FulfillmentActionRequest(BaseModel):
+    outcome: Literal["success", "failure", "delayed"] | None = None
+
+
+class PaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    order_id: int
+    provider: str
+    provider_reference: str | None
+    amount_cents: int
+    currency: str
+    status: str
+    failure_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ShipmentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    order_id: int
+    provider: str
+    tracking_number: str | None
+    status: str
+    failure_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReservationExpiryResponse(BaseModel):
+    expired_reservation_ids: list[int]
+    expired_count: int
+
+
+class WebhookPayload(BaseModel):
+    webhook_event_id: str = Field(min_length=1, max_length=128)
+    event_type: Literal[
+        "payment.succeeded",
+        "payment.failed",
+        "shipment.dispatched",
+        "shipment.delivered",
+        "shipment.failed",
+    ]
+    order_id: int = Field(gt=0)
+    provider_reference: str | None = Field(default=None, max_length=128)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class WebhookResponse(BaseModel):
+    status: str
+    webhook_event_id: str
+    order_id: int | None = None
+    order_status: str | None = None
+
+
+class FailedJobReplayResponse(BaseModel):
+    failed_job_id: int
+    status: str
+    replayed_event_id: str
+    correlation_id: str

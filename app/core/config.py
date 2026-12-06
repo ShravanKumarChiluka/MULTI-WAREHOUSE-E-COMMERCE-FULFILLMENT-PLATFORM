@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     outbox_batch_size: int = 50
     worker_max_attempts: int = 3
     worker_retry_delay_ms: int = 250
+    webhook_hmac_secret: str = "replace-with-local-webhook-hmac-secret"
+    reservation_ttl_seconds: int = 900
+    expiry_poll_interval_seconds: float = 5.0
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
